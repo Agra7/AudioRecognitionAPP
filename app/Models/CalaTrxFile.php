@@ -6,20 +6,12 @@ use Illuminate\Database\Eloquent\Model;
 
 class CalaTrxFile extends Model
 {
-    // The table associated with the model.
     protected $table = 'cala_trx_file';
-
-    // Make sure timestamps are enabled
-    public $timestamps = true;
-
-    // Define custom timestamp column names to match Supabase
-    const CREATED_AT = 'dtmcreated';
-    const UPDATED_AT = 'dtmupdated';
     protected $primaryKey = 'szfileid';
     public $incrementing = false;
     protected $keyType = 'string';
-
-    // The columns that can be mass assigned.
+    public $timestamps = false;
+    
     protected $fillable = [
         'szfileid',
         'szfilename',
@@ -27,11 +19,25 @@ class CalaTrxFile extends Model
         'szformat',
         'dtmduration',
         'decsizemb',
-        'szdescription', // This must be a number
+        'szdescription',
+        'dectotalsongs',
+        'dtmtotalduration',  // Now numeric (seconds)
         'szstatus',
         'bactive',
         'szcreatedby',
-        'szupdateby'
+        'szupdateby',
+        'dtmcreated',
+        'dtmupdated'
+    ];
+    
+    protected $casts = [
+        'bactive' => 'boolean',
+        'decsizemb' => 'float',
+        'dectotalsongs' => 'decimal:0',
+        'dtmduration' => 'date',
+        'dtmtotalduration' => 'float',  // ✅ Changed from 'date' to 'float'
+        'dtmcreated' => 'date',
+        'dtmupdated' => 'date',
     ];
 
     public function cueSheet(){

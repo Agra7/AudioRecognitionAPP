@@ -10,11 +10,14 @@ use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Http;
-
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Cache;
 
 class ProcessVideoJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+
+    public $timeout = 600;
 
     protected $jobRecordId;
     protected $filename;
@@ -31,7 +34,8 @@ class ProcessVideoJob implements ShouldQueue
 
     public function handle()
     {
-        // Find the database record
+        DB::reconnect();
+
         $jobRecord = VideoProcessingJob::find($this->jobRecordId);
 
         if (!$jobRecord) {
@@ -39,23 +43,35 @@ class ProcessVideoJob implements ShouldQueue
             return;
         }
 
-        // Update the job_id and status in the database
+        if ($jobRecord->status === 'cancelled') {
+            Log::info("Job {$this->jobRecordId} was cancelled before processing started");
+            return;
+        }
+
         $jobRecord->update([
-            'job_id' => $this->job->getJobId(), // Get the unique ID from the job
+            'job_id' => $this->job->getJobId(),
             'status' => 'processing'
         ]);
 
         try {
-            // Update status to processing
-            $jobRecord->update(['status' => 'processing']);
+            if ($this->isJobCancelled($jobRecord)) {
+                return;
+            }
 
             $videoPath = null;
 
-            // Handle YouTube downloads
+            // Handle YouTube downloads with progress
             if ($this->source === 'youtube') {
+                $jobRecord->update(['status' => 'downloading']);
                 $videoPath = $this->downloadYouTubeVideo($this->url, $this->filename);
+                
+                if ($this->isJobCancelled($jobRecord)) {
+                    if ($videoPath && file_exists($videoPath)) {
+                        unlink($videoPath);
+                    }
+                    return;
+                }
             } else {
-                // For uploaded videos, get the path D:\Berkas_Rizki\Semester_7\Magang\web-demo\web-0\storage\app\private\public\videos
                 $videoPath = storage_path('app/private/public/videos/' . $this->filename);
             }
 
@@ -63,21 +79,50 @@ class ProcessVideoJob implements ShouldQueue
                 throw new \Exception("Video file not found at path: " . $videoPath);
             }
 
-            // Process the video (your existing logic)
-            $mp3Path = $this->convertToMp3($videoPath);
-            $mp3Filename = basename($mp3Path);
-            $flaskResults = $this->sendToFlaskApi($mp3Path, $mp3Filename);
+            // Update to processing with initial progress
+            $jobRecord->update(['status' => 'processing']);
+            $this->updateProgress($jobRecord, 10, 'Converting video to audio...');
 
-            // Clean up MP3 file
+            // Process video
+            $mp3Path = $this->convertToMp3($videoPath);
+            $this->updateProgress($jobRecord, 30, 'Audio conversion complete. Starting recognition...');
+            
+            if ($this->isJobCancelled($jobRecord)) {
+                if (file_exists($mp3Path)) {
+                    unlink($mp3Path);
+                }
+                return;
+            }
+            
+            $mp3Filename = basename($mp3Path);
+            $this->updateProgress($jobRecord, 50, 'Sending to recognition service...');
+            $flaskResults = $this->sendToFlaskApi($mp3Path, $mp3Filename);
+            $this->updateProgress($jobRecord, 90, 'Processing recognition results...');
+
             if (file_exists($mp3Path)) {
                 unlink($mp3Path);
             }
 
-            // Update job record with results
+            $existingResults = is_string($jobRecord->results) 
+                ? json_decode($jobRecord->results, true) 
+                : ($jobRecord->results ?? []);
+
+            $originalFilename = $existingResults['original_filename'] ?? null;
+
+            $newResults = $flaskResults['results'] ?? [];
+
+            if ($originalFilename) {
+                $newResults = array_merge(
+                    ['original_filename' => $originalFilename],
+                    is_array($newResults) ? $newResults : []
+                );
+            }
+
             $jobRecord->update([
                 'status' => 'completed',
-                'results' => $flaskResults['results'] ?? []
+                'results' => $newResults
             ]);
+            $this->updateProgress($jobRecord, 100, 'Processing complete!');
 
         } catch (\Exception $e) {
             Log::error("Video processing job failed: " . $e->getMessage());
@@ -86,7 +131,32 @@ class ProcessVideoJob implements ShouldQueue
         }
     }
 
-    // Move your helper methods here from the controller
+    private function updateProgress($jobRecord, $percentage, $message)
+    {
+        $progressKey = "job_progress_{$jobRecord->id}";
+        
+        $progressData = [
+            'message' => $message,
+            'percentage' => $percentage,
+            'timestamp' => now()->toIso8601String()
+        ];
+        
+        Cache::put($progressKey, $progressData, now()->addMinutes(30));
+        
+        // FIXED: Check if results is already an array or string
+        $currentData = $jobRecord->results;
+        
+        if (is_string($currentData)) {
+            $currentData = json_decode($currentData, true) ?? [];
+        } elseif (!is_array($currentData)) {
+            $currentData = [];
+        }
+        
+        $currentData['progress'] = $progressData;
+        $jobRecord->update(['results' => $currentData]);
+    }
+
+    // Move your helper methods here from controller
     private function downloadYouTubeVideo($url, $filename)
     {
         $downloadDir = storage_path('app/private/public/videos');
@@ -97,7 +167,7 @@ class ProcessVideoJob implements ShouldQueue
         $outputPath = $downloadDir . DIRECTORY_SEPARATOR . $filename;
         $ytDlpPath = env('YT_DLP_PATH', 'yt-dlp');
 
-        // This line is the fix: No quotes around %s for output and url
+        // This line is fix: No quotes around %s for output and url
         $command = sprintf(
             '%s --no-playlist --no-overwrites --no-post-overwrites --no-keep-video --no-cache-dir --no-mtime --no-part --no-write-thumbnail --no-write-description --no-write-info-json --no-write-annotations --no-write-sub --convert-subs none -f "best[ext=mp4]" -o %s %s',
             escapeshellarg($ytDlpPath),
@@ -149,15 +219,15 @@ class ProcessVideoJob implements ShouldQueue
     {
         $flaskUrl = 'http://localhost:5000/recognize';
 
-        $response = Http::timeout(300)->attach(
+        $response = Http::timeout(600)->attach(
             'audio_file',
             file_get_contents($mp3Path),
             $mp3Filename
         )->post($flaskUrl, [
                     'mode' => 'multiple',
-                    'segment_duration' => 15,
-                    'min_confidence' => 10,
-                    'overlap' => 5
+                    'segment_duration' => 30,
+                    'min_confidence' => 100,
+                    'overlap' => 2
                 ]);
 
         if ($response->failed()) {
@@ -165,5 +235,11 @@ class ProcessVideoJob implements ShouldQueue
         }
 
         return $response->json();
+    }
+    
+    protected function isJobCancelled($jobRecord)
+    {
+        $jobRecord->refresh();
+        return $jobRecord->status === 'cancelled';
     }
 }

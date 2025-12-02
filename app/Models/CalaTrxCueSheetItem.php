@@ -1,5 +1,5 @@
 <?php
-
+// Updated CalaTrxCueSheetItem.php model
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
@@ -7,43 +7,36 @@ use Illuminate\Database\Eloquent\Model;
 class CalaTrxCueSheetItem extends Model
 {
     protected $table = 'cala_trx_cuesheetitem';
-    protected $primaryKey = ['szcuesheetid', 'shitem'];
+    protected $primaryKey = null;
     public $incrementing = false;
-    protected $keyType = 'string';
     public $timestamps = false;
 
     protected $fillable = [
         'szcuesheetid',
         'szfileid',
         'shitem',
-        'szswc',
+        'sziswc',
         'szisrc',
-        'songid',
+        'szsongid',
         'szsongtitle',
         'szcomposerid',
         'szcomposername',
         'szartistid',
-        'szartistname,',
-        'dtmstarttime',
-        'dtmendtime',
-        'dtmduration',
-        'rn_songsong_id'
+        'szartistname',
+        'dtmstarttime',    // Now numeric (seconds)
+        'dtmendtime',      // Now numeric (seconds)
+        'dtmduration',     // Now numeric (seconds)
+        'decconfidence',
+        'rn_songsong_id',
     ];
 
-    public static function find($ids, $columns = ['*'])
-    {
-        // Convert array of IDs to where clauses
-        $query = static::where($ids);
-        return $query->first($columns);
-    }
-
-    protected function setKeysForSaveQuery($query)
-    {
-        foreach ($this->primaryKey as $key) {
-            $query->where($key, '=', $this->getAttribute($key));
-        }
-        return $query;
-    }
+    protected $casts = [
+        'dtmstarttime' => 'float',   // ✅ Changed from 'date' to 'float'
+        'dtmendtime' => 'float',     // ✅ Changed from 'date' to 'float'
+        'dtmduration' => 'float',    // ✅ Changed from 'date' to 'float'
+        'decconfidence' => 'float',
+        'rn_songsong_id' => 'float',
+    ];
 
     public function file()
     {

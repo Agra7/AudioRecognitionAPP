@@ -80,13 +80,80 @@
             height: 100%;
             object-fit: contain;
         }
+
+        .video-loading-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.8);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 10;
+        }
+
+        .video-loading-spinner {
+            border: 4px solid #374151;
+            border-top: 4px solid #3b82f6;
+            border-radius: 50%;
+            width: 50px;
+            height: 50px;
+            animation: spin 1s linear infinite;
+        }
+
+        .video-loading-overlay.hidden {
+            display: none !important;
+            opacity: 0 !important;
+            visibility: hidden !important;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        /* Sorting button styles */
+        .sort-btn {
+            background: transparent;
+            border: none;
+            padding: 0;
+            margin: 0;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.25rem;
+            color: inherit;
+            font: inherit;
+            line-height: 1;
+            text-transform: uppercase;
+        }
+
+        .sort-arrow {
+            display: inline-block;
+            width: 1rem;
+            text-align: center;
+            line-height: 1;
+            font-size: 0.9em;
+        }
+
+        .sort-arrow-left {
+            display: inline-block;
+            width: 1rem;
+            text-align: center;
+            line-height: 1;
+            font-size: 0.9em;
+            margin-right: 0.15rem;
+        }
     </style>
 </head>
 
 <body class="flex h-full w-auto min-h-screen">
     <script src="https://cdn.jsdelivr.net/npm/flowbite@3.1.2/dist/flowbite.min.js"></script>
-    <div class="flex-col flex w-full bg-gray-900 p-8 gap-8">
-        <div class="flex items-center">
+    <div class="flex-col flex w-full bg-gray-900 p-8 gap-4">
+        <div class="flex items-center mb-6">
             <h1 class="text-white text-base mr-8">URL</h1>
             <input type="url" id="url"
                 class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-1/2 p-2.5 dark:bg-white dark:border-gray-600 dark:placeholder-black dark:text-black dark:focus:ring-blue-500 dark:focus:border-blue-500"
@@ -99,8 +166,8 @@
             </div>
         </div>
 
-        <div class="flex justify-center w-full gap-8 h-96">
-            <div class="w-full aspect-video bg-black rounded-lg overflow-hidden">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 w-full">
+            <div class="col-span-1 aspect-video bg-black rounded-lg overflow-hidden">
                 <div id="dragArea" class="drag-area w-full h-full">
                     <span class="icon">📁</span>
                     <header class="header">Drag & Drop MP4 Video</header>
@@ -110,21 +177,52 @@
                         Files</button>
                     <input type="file" id="fileInput" hidden accept="video/mp4">
                 </div>
-                <div id="video-container" class="aspect-video bg-black rounded-lg hidden h-full">
+                <div id="video-container" class="aspect-video bg-black rounded-lg hidden relative">
+                    <!-- Loading overlay -->
+                    <div id="videoLoadingOverlay" class="video-loading-overlay hidden">
+                        <div class="video-loading-spinner"></div>
+                        <p class="text-white mt-4">Loading video...</p>
+                    </div>
+                    
                     <div class="flex justify-center items-center h-full">
-                        <video id="main-video" class="w-auto h-full" controls autoplay>
+                        <video id="main-video" class="w-full h-full object-contain" controls>
                             Your browser does not support the video tag.
                         </video>
                     </div>
                 </div>
             </div>
-            <div class="w-full flex flex-col gap-4 h-96">
-                <div id="song-results" class="max-h-64 overflow-y-auto  bg-black rounded-lg p-6 space-y-4">
+            <div class="col-span-1 flex flex-col gap-4">
+                <div id="song-results" class="max-h-[70vh] overflow-y-auto  bg-black rounded-lg p-6 space-y-4">
                     <p class="text-gray-400 text-center">Song recognition results will appear here...</p>
                 </div>
                 <button type="button" id="saveAllBtn"
                     class="text-white bg-blue-700 hover:bg-blue-800 font-medium rounded-lg text-sm px-5 py-2.5">Save
                     All</button>
+            </div>
+        </div>
+
+        <!-- RETURN / STATUS / SEARCH row placed under the video box -->
+        <div class="w-full mt-2 mb-1 flex justify-between items-end">
+            <div class="flex flex-col space-y-6">
+                <button type="button" id="returnToUploadBtn"
+                    class="text-gray-900 bg-white border border-gray-300 focus:outline-none hover:bg-gray-100 focus:ring-4 focus:ring-gray-100 font-medium rounded-lg text-base px-6 py-3 me-2 dark:bg-gray-800 dark:text-white dark:border-gray-600 dark:hover:bg-gray-700 dark:hover:border-gray-600 dark:focus:ring-gray-700">Return to Upload</button>
+                <div>
+                    <div class="flex items-center" aria-label="Status filter">
+                        <button id="showAllBtn" class="px-6 py-1 text-sm rounded-md bg-gray-700 text-white">All</button>
+                        <button id="showCompletedBtn" class="px-6 py-1 text-sm rounded-md bg-transparent text-gray-300 hover:bg-gray-800">Completed</button>
+                        <button id="showSavedBtn" class="px-6 py-1 text-sm rounded-md bg-transparent text-gray-300 hover:bg-gray-800">Saved</button>
+                        <button id="showFailedBtn" class="px-6 py-1 text-sm rounded-md bg-transparent text-gray-300 hover:bg-gray-800">Failed</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex self-end">
+                <div class="flex items-center">
+                    <h1 class="text-white text-xl mr-4 hidden md:block">Search</h1>
+                    <input type="text" id="search"
+                        class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-96 md:w-[36rem] p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white"
+                        placeholder="Search..." />
+                </div>
             </div>
         </div>
 
@@ -151,27 +249,36 @@
             </div>
         </div>
 
-        <div class="flex justify-between items-center">
-            <div>
-                <button type="button" id="returnToUploadBtn"
-                    class="text-gray-900 bg-white border border-gray-300 focus:outline-none hover:bg-gray-100 focus:ring-4 focus:ring-gray-100 font-medium rounded-lg text-sm px-5 py-2.5 me-2 mb-2 dark:bg-gray-800 dark:text-white dark:border-gray-600 dark:hover:bg-gray-700 dark:hover:border-gray-600 dark:focus:ring-gray-700">Return to Upload</button>
-            </div>
-            <div class="flex items-center">
-                <h1 class="text-white text-xl mr-4">Search</h1>
-                <input type="text" id="search"
-                    class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-1/3 p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white"
-                    placeholder="Search..." />
-            </div>
-        </div>
+        
 
-        <div class="flex-grow overflow-auto rounded-lg">
-            <table class="w-full text-sm text-left text-gray-400 border-separate border-spacing-y-3">
+        <div class="rounded-lg max-h-[60vh]">
+            <div class="overflow-y-auto max-h-[60vh] rounded-lg overscroll-contain border border-gray-800">
+                <table id="processedTable" class="w-full table-fixed text-sm text-left text-gray-400 border-separate border-spacing-y-3">
+                <colgroup>
+                    <col style="width:40%">
+                    <col style="width:10%">
+                    <col style="width:12%">
+                    <col style="width:12%">
+                    <col style="width:8%">
+                    <col style="width:8%">
+                    <col style="width:6%">
+                    <col style="width:4%">
+                </colgroup>
                 <thead class="text-xs text-gray-400 uppercase bg-black">
                     <tr>
                         <th scope="col" class="px-6 py-3">File Name</th>
-                        <th scope="col" class="px-6 py-3 text-center">Total Songs</th>
-                        <th scope="col" class="px-6 py-3 text-center">Total Duration</th>
-                        <th scope="col" class="px-6 py-3 text-center">Start</th>
+                        <th scope="col" class="px-6 py-3 text-center">
+                            <button class="sort-btn w-full justify-center" data-sort-key="totalSongs"><span class="sort-arrow-left"></span>Total Songs <span class="sort-arrow"></span></button>
+                        </th>
+                        <th scope="col" class="px-6 py-3 text-center">
+                            <button class="sort-btn w-full justify-center" data-sort-key="totalDuration"><span class="sort-arrow-left"></span>Total Duration <span class="sort-arrow"></span></button>
+                        </th>
+                        <th scope="col" class="px-6 py-3 text-center">
+                            <button class="sort-btn w-full justify-center" data-sort-key="detectedDuration"><span class="sort-arrow-left"></span>Detected Duration <span class="sort-arrow"></span></button>
+                        </th>
+                        <th scope="col" class="px-6 py-3 text-center">
+                            <button class="sort-btn w-full justify-center" data-sort-key="start"><span class="sort-arrow-left"></span>Start <span class="sort-arrow"></span></button>
+                        </th>
                         <th scope="col" class="px-6 py-3 text-center">End</th>
                         <th scope="col" class="px-6 py-3 text-center">Status</th>
                         <th scope="col" class="px-6 py-3 text-center">Action</th>
@@ -179,7 +286,8 @@
                 </thead>
                 <tbody id="resultsTableBody">
                 </tbody>
-            </table>
+                </table>
+            </div>
         </div>
 
         <nav id="paginationControls" class="flex items-center justify-center pt-4" aria-label="Table navigation">
@@ -193,9 +301,6 @@
             const browseBtn = document.getElementById('browseBtn');
             const mainVideo = document.getElementById('main-video');
             const songResults = document.getElementById('song-results');
-            const jobStatus = document.getElementById('jobStatus');
-            const statusMessage = document.getElementById('statusMessage');
-            const jobIdDisplay = document.getElementById('currentJobId');
             const saveAllBtn = document.getElementById('saveAllBtn');
             const resultsTableBody = document.getElementById('resultsTableBody');
             const processUrlBtn = document.getElementById('processUrlBtn');
@@ -204,14 +309,38 @@
             const returnToUploadBtn = document.getElementById('returnToUploadBtn');
             let currentProcessData = null;
             let currentSongResults = [];
-            
+            let currentStatusFilter = 'all';
+
+            function adjustSongResultsHeight() {
+                const videoContainer = document.getElementById('video-container');
+                const songResultsEl = document.getElementById('song-results');
+                if (!songResultsEl) return;
+                if (!videoContainer) {
+                    // fallback to a reasonable max height
+                    songResultsEl.style.maxHeight = '70vh';
+                    return;
+                }
+                const rect = videoContainer.getBoundingClientRect();
+                const height = rect && rect.height ? rect.height : videoContainer.clientHeight;
+                if (height && height > 0) {
+                    songResultsEl.style.maxHeight = Math.round(height * 0.75) + 'px';
+                } else {
+                    songResultsEl.style.maxHeight = '70vh';
+                }
+            }
+
+            // adjust on resize so song-results follows video box height
+            window.addEventListener('resize', () => {
+                adjustSongResultsHeight();
+            });
+
+            // Event delegation for table buttons
             resultsTableBody.addEventListener('click', async (event) => {
                 if (event.target.classList.contains('load-btn')) {
                     const row = event.target.closest('tr');
                     const jobId = row.getAttribute('data-job-id');
                     await loadDataFromDB(jobId);
                 }
-
                 else if (event.target.classList.contains('delete-btn')) {
                     const row = event.target.closest('tr');
                     if (row) {
@@ -219,9 +348,73 @@
                         deleteRow(row, jobId);
                     }
                 }
+                else if (event.target.classList.contains('cancel-btn')) {
+                    const row = event.target.closest('tr');
+                    if (row) {
+                        const jobId = row.getAttribute('data-job-id');
+                        await cancelJob(row, jobId);
+                    }
+                }
             });
 
-            // Trigger file input when the browse button is clicked
+            // Handle dropdown toggles with event delegation on the table body
+            resultsTableBody.addEventListener('click', function(e) {
+                // Check if clicked element or its parent is a dropdown toggle button
+                const toggleButton = e.target.closest('[data-dropdown-toggle]');
+                
+                if (toggleButton) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    
+                    const dropdownId = toggleButton.getAttribute('data-dropdown-toggle');
+                    const dropdown = document.getElementById(dropdownId);
+                    
+                    if (dropdown) {
+                        // Close all other dropdowns
+                        document.querySelectorAll('[id^="action-menu-"]').forEach(menu => {
+                            if (menu.id !== dropdownId) {
+                                menu.classList.add('hidden');
+                            }
+                        });
+                        
+                        // Remove Popper.js attributes that might interfere
+                        dropdown.removeAttribute('data-popper-reference-hidden');
+                        dropdown.removeAttribute('data-popper-escaped');
+                        dropdown.removeAttribute('data-popper-placement');
+                        
+                        // Toggle current dropdown
+                        const isHidden = dropdown.classList.contains('hidden');
+                        dropdown.classList.toggle('hidden');
+                        
+                        // If opening, position it relative to the button
+                        if (isHidden) {
+                            const rect = toggleButton.getBoundingClientRect();
+                            dropdown.style.position = 'absolute';
+                            dropdown.style.top = `${rect.bottom + window.scrollY}px`;
+                            dropdown.style.left = `${rect.left + window.scrollX - dropdown.offsetWidth + rect.width}px`;
+                            dropdown.style.transform = 'none'; // Remove Popper transform
+                            dropdown.style.inset = 'auto'; // Reset inset
+                            dropdown.style.margin = '0'; // Reset margin
+                            dropdown.style.height = 'auto'; // ADDED: Reset height
+                            dropdown.style.minHeight = 'auto'; // ADDED: Reset min-height
+                        }
+                    }
+                }
+            });
+
+            // Close any open action menus when clicking outside of them
+            document.addEventListener('click', function(e) {
+                // If click is inside a menu or on a toggle button, ignore
+                const clickedMenu = e.target.closest('[id^="action-menu-"]');
+                const clickedToggle = e.target.closest('[data-dropdown-toggle]');
+                if (clickedMenu || clickedToggle) return;
+
+                // Otherwise close all action menus
+                document.querySelectorAll('[id^="action-menu-"]').forEach(menu => {
+                    if (!menu.classList.contains('hidden')) menu.classList.add('hidden');
+                });
+            });
+
             browseBtn.onclick = () => {
                 fileInput.click();
             };
@@ -230,33 +423,57 @@
                 const savedData = localStorage.getItem('videoProcessingData');
                 if (savedData) {
                     const data = JSON.parse(savedData);
-                    // Loop through all saved items without filtering
                     data.forEach(item => {
-                        // Create and add the row for every item, including those "Processing"
+                        // Skip "Not Found" entries
+                        if (item.status === 'Not Found') {
+                            return;
+                        }
                         const newRow = createTableRow(item);
                         resultsTableBody.prepend(newRow);
                     });
                 }
             }
 
-            // Get the search input element
-            const searchInput = document.getElementById('search');
+            // Clean up first, then load
+            cleanupLocalStorage();
+            // loadSavedData() already called earlier after cleanupLocalStorage()
+            // avoid calling it twice which would duplicate saved rows in the table
 
-            // Add event listener for search input
+            const searchInput = document.getElementById('search');
             searchInput.addEventListener('input', function () {
                 const searchText = this.value.toLowerCase();
                 filterTable(searchText);
             });
 
-            // Function to filter table based on search text
             function filterTable(searchText) {
                 const rows = resultsTableBody.getElementsByTagName('tr');
-
                 for (let i = 0; i < rows.length; i++) {
                     const fileNameCell = rows[i].getElementsByTagName('th')[0];
+                    // status cell is index 6 in the row
+                    const statusCell = rows[i].cells && rows[i].cells[6] ? rows[i].cells[6] : null;
+                    let statusText = '';
+                    if (statusCell) {
+                        statusText = (statusCell.textContent || statusCell.innerText || '').toLowerCase();
+                    }
+
                     if (fileNameCell) {
-                        const fileName = fileNameCell.textContent || fileNameCell.innerText;
-                        if (fileName.toLowerCase().indexOf(searchText) > -1) {
+                        const fileName = (fileNameCell.textContent || fileNameCell.innerText || '').toLowerCase();
+
+                        // Search match
+                        const matchesSearch = !searchText || fileName.indexOf(searchText) > -1;
+
+                        // Status match
+                        let matchesStatus = true;
+                        if (currentStatusFilter === 'completed') {
+                            matchesStatus = statusText.indexOf('completed') > -1 || statusText.indexOf('success') > -1;
+                        } else if (currentStatusFilter === 'saved') {
+                            matchesStatus = statusText.indexOf('saved') > -1;
+                        } else if (currentStatusFilter === 'failed') {
+                            // Consider various failure-like labels
+                            matchesStatus = statusText.indexOf('failed') > -1 || statusText.indexOf('error') > -1 || statusText.indexOf('not found') > -1;
+                        }
+
+                        if (matchesSearch && matchesStatus) {
                             rows[i].style.display = '';
                         } else {
                             rows[i].style.display = 'none';
@@ -265,60 +482,303 @@
                 }
             }
 
-           function createTableRow(data) {
+            // Status filter helpers
+            function setStatusFilter(filter) {
+                currentStatusFilter = filter;
+
+                // Update button styles
+                const btnAll = document.getElementById('showAllBtn');
+                const btnCompleted = document.getElementById('showCompletedBtn');
+                const btnSaved = document.getElementById('showSavedBtn');
+                const btnFailed = document.getElementById('showFailedBtn');
+
+                if (btnAll && btnCompleted && btnSaved && btnFailed) {
+                    // reset (use px-6 to match header spacing)
+                    btnAll.className = 'px-6 py-1 text-sm rounded-md bg-transparent text-gray-300 hover:bg-gray-800';
+                    btnCompleted.className = 'px-6 py-1 text-sm rounded-md bg-transparent text-gray-300 hover:bg-gray-800';
+                    btnSaved.className = 'px-6 py-1 text-sm rounded-md bg-transparent text-gray-300 hover:bg-gray-800';
+                    btnFailed.className = 'px-6 py-1 text-sm rounded-md bg-transparent text-gray-300 hover:bg-gray-800';
+
+                    if (filter === 'all') btnAll.className = 'px-6 py-1 text-sm rounded-md bg-gray-700 text-white';
+                    if (filter === 'completed') btnCompleted.className = 'px-6 py-1 text-sm rounded-md bg-gray-700 text-white';
+                    if (filter === 'saved') btnSaved.className = 'px-6 py-1 text-sm rounded-md bg-gray-700 text-white';
+                    if (filter === 'failed') btnFailed.className = 'px-6 py-1 text-sm rounded-md bg-gray-700 text-white';
+                }
+
+                // Apply combined filtering using current search value
+                const searchText = (document.getElementById('search').value || '').toLowerCase();
+                filterTable(searchText);
+            }
+
+            // Wire up status filter buttons
+            const showAllBtn = document.getElementById('showAllBtn');
+            const showCompletedBtn = document.getElementById('showCompletedBtn');
+            const showSavedBtn = document.getElementById('showSavedBtn');
+            const showFailedBtn = document.getElementById('showFailedBtn');
+
+            if (showAllBtn) showAllBtn.addEventListener('click', () => setStatusFilter('all'));
+            if (showCompletedBtn) showCompletedBtn.addEventListener('click', () => setStatusFilter('completed'));
+            if (showSavedBtn) showSavedBtn.addEventListener('click', () => setStatusFilter('saved'));
+            if (showFailedBtn) showFailedBtn.addEventListener('click', () => setStatusFilter('failed'));
+
+            // Ensure initial filter (All) is applied
+            setStatusFilter('all');
+
+            // Sorting state for tables
+            const tableSortState = {
+                main: { key: null, dir: 1 },
+                songs: { key: null, dir: 1 }
+            };
+
+            function clearSortArrows(containerSelector) {
+                document.querySelectorAll(containerSelector + ' .sort-arrow').forEach(el => el.textContent = '');
+                document.querySelectorAll(containerSelector + ' .sort-arrow-left').forEach(el => el.textContent = '');
+            }
+
+            function setArrow(containerSelector, key, dir) {
+                clearSortArrows(containerSelector);
+                const btn = document.querySelector(containerSelector + ` .sort-btn[data-sort-key="${key}"]`);
+                if (btn) {
+                    const arrow = btn.querySelector('.sort-arrow');
+                    const left = btn.querySelector('.sort-arrow-left');
+                    if (left) left.textContent = dir === 1 ? '▲ ' : '▼ ';
+                    if (arrow) arrow.textContent = dir === 1 ? ' ▲' : ' ▼';
+                }
+            }
+
+            // Helpers to parse values
+            function parseNumber(value) {
+                if (!value) return 0;
+                const n = parseInt(value.toString().replace(/[^0-9\-]/g, ''), 10);
+                return isNaN(n) ? 0 : n;
+            }
+
+            function parseDurationToSeconds(text) {
+                if (!text) return 0;
+                text = text.trim();
+                if (text === '-' || text.toLowerCase().includes('failed') || text.toLowerCase().includes('processing')) return 0;
+                return timeToSeconds(text);
+            }
+
+            function parseDateToEpoch(text) {
+                if (!text) return 0;
+                const d = Date.parse(text);
+                if (isNaN(d)) return 0;
+                return d;
+            }
+
+            // Sort main processed table
+            const processedTbody = document.getElementById('resultsTableBody');
+            const processedTable = document.getElementById('processedTable');
+            if (processedTable) {
+                processedTable.querySelector('thead').addEventListener('click', (e) => {
+                    const btn = e.target.closest('.sort-btn');
+                    if (!btn) return;
+                    const key = btn.getAttribute('data-sort-key');
+                    if (!key) return;
+                    // toggle dir
+                    if (tableSortState.main.key === key) tableSortState.main.dir *= -1; else { tableSortState.main.key = key; tableSortState.main.dir = 1; }
+                    sortProcessedTable(key, tableSortState.main.dir);
+                    setArrow('#processedTable', key, tableSortState.main.dir);
+                });
+            }
+
+            function sortProcessedTable(key, dir) {
+                if (!processedTbody) return;
+                const rows = Array.from(processedTbody.querySelectorAll('tr'));
+                rows.sort((a, b) => {
+                    let va, vb;
+                    if (key === 'totalSongs') {
+                        va = parseNumber(a.cells[1].textContent || a.cells[1].innerText);
+                        vb = parseNumber(b.cells[1].textContent || b.cells[1].innerText);
+                    } else if (key === 'totalDuration') {
+                        va = parseDurationToSeconds(a.cells[2].textContent || a.cells[2].innerText);
+                        vb = parseDurationToSeconds(b.cells[2].textContent || b.cells[2].innerText);
+                    } else if (key === 'detectedDuration') {
+                        va = parseDurationToSeconds(a.cells[3].textContent || a.cells[3].innerText);
+                        vb = parseDurationToSeconds(b.cells[3].textContent || b.cells[3].innerText);
+                    } else if (key === 'start') {
+                        va = parseDateToEpoch(a.cells[4].textContent || a.cells[4].innerText);
+                        vb = parseDateToEpoch(b.cells[4].textContent || b.cells[4].innerText);
+                    } else {
+                        va = (a.cells[0].textContent || a.cells[0].innerText).toLowerCase();
+                        vb = (b.cells[0].textContent || b.cells[0].innerText).toLowerCase();
+                    }
+
+                    if (va < vb) return -1 * dir;
+                    if (va > vb) return 1 * dir;
+                    return 0;
+                });
+                // Re-append in sorted order
+                rows.forEach(r => processedTbody.appendChild(r));
+            }
+
+            // Song results sorting (delegated)
+            const songResultsContainer = document.getElementById('song-results');
+            if (songResultsContainer) {
+                songResultsContainer.addEventListener('click', (e) => {
+                    const btn = e.target.closest('.sort-btn');
+                    if (!btn) return;
+                    const key = btn.getAttribute('data-sort-key');
+                    if (!key) return;
+                    if (tableSortState.songs.key === key) tableSortState.songs.dir *= -1; else { tableSortState.songs.key = key; tableSortState.songs.dir = 1; }
+                    sortSongResultsTable(key, tableSortState.songs.dir);
+                    setArrow('#song-results', key, tableSortState.songs.dir);
+                });
+            }
+
+            function sortSongResultsTable(key, dir) {
+                const table = songResultsContainer.querySelector('table');
+                if (!table) return;
+                const tbody = table.querySelector('tbody');
+                if (!tbody) return;
+                const rows = Array.from(tbody.querySelectorAll('tr'));
+                rows.sort((a, b) => {
+                    let va, vb;
+                    if (key === 'no') {
+                        va = parseNumber(a.children[1].textContent || a.children[1].innerText);
+                        vb = parseNumber(b.children[1].textContent || b.children[1].innerText);
+                    } else if (key === 'title') {
+                        va = (a.children[2].textContent || a.children[2].innerText).toLowerCase();
+                        vb = (b.children[2].textContent || b.children[2].innerText).toLowerCase();
+                    } else if (key === 'start') {
+                        va = parseDurationToSeconds(a.children[3].textContent || a.children[3].innerText);
+                        vb = parseDurationToSeconds(b.children[3].textContent || b.children[3].innerText);
+                    } else if (key === 'duration') {
+                        va = parseDurationToSeconds(a.children[5].textContent || a.children[5].innerText);
+                        vb = parseDurationToSeconds(b.children[5].textContent || b.children[5].innerText);
+                    } else {
+                        va = (a.textContent || a.innerText).toLowerCase();
+                        vb = (b.textContent || b.innerText).toLowerCase();
+                    }
+
+                    if (va < vb) return -1 * dir;
+                    if (va > vb) return 1 * dir;
+                    return 0;
+                });
+                rows.forEach(r => tbody.appendChild(r));
+            }
+
+            function createTableRow(data) {
                 const newRow = document.createElement('tr');
                 newRow.className = 'bg-black';
                 newRow.setAttribute('data-job-id', data.id);
 
+                const displayName = data.original_filename || data.fileName || 'Unknown';
+
+                let statusContent = '';
                 let statusColorClass = '';
-                if (data.status === 'Completed' || data.status === 'Success' || data.status === 'Saved') {
-                    statusColorClass = 'text-green-400';
-                } else if (data.status === 'Processing' || data.status === 'Uploading') {
+                
+                if (data.status === 'Uploading') {
                     statusColorClass = 'text-yellow-400';
+                    const progress = data.uploadProgress || 0;
+                    const red = Math.round(255 * (1 - progress / 100));
+                    const green = Math.round(255 * (progress / 100));
+                    const color = `rgb(${red}, ${green}, 0)`;
+                    
+                    statusContent = `
+                        <div class="flex items-center justify-center">
+                            <span class="text-yellow-400 text-xs">Uploading ${progress}%</span>
+                        </div>
+                    `;
+                    
+                    newRow.style.position = 'relative';
+                    newRow.innerHTML += `
+                        <div class="upload-progress-bar h-1 w-full absolute bottom-0 left-0" 
+                            style="background-color: ${color}; width: ${progress}%"></div>
+                    `;
+                } else if (data.status === 'Downloading') {
+                    statusColorClass = 'text-blue-400';
+                    const progress = data.downloadProgress || 0;
+                    statusContent = `
+                        <div class="flex items-center justify-center">
+                            <svg class="animate-spin h-4 w-4 mr-2" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                            </svg>
+                            <span>Downloading ${progress}%</span>
+                        </div>
+                    `;
+                    if (progress > 0) {
+                        newRow.style.position = 'relative';
+                        const blue = Math.round(100 + (155 * progress / 100));
+                        const color = `rgb(59, 130, ${blue})`;
+                        newRow.innerHTML += `
+                            <div class="download-progress-bar h-1 w-full absolute bottom-0 left-0" 
+                                style="background-color: ${color}; width: ${progress}%"></div>
+                        `;
+                    }
+                } else if (data.status === 'Processing') {
+                    statusColorClass = 'text-yellow-400';
+                    const progress = data.processingProgress || 0;
+                    statusContent = `
+                        <div class="flex items-center justify-center">
+                            <svg class="animate-spin h-4 w-4 mr-2" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                            </svg>
+                            <span>Processing${progress > 0 ? ` ${progress}%` : ''}</span>
+                        </div>
+                    `;
+                    if (progress > 0) {
+                        newRow.style.position = 'relative';
+                        const red = Math.round(255 * (1 - progress / 100));
+                        const green = Math.round(255 * (progress / 100));
+                        const color = `rgb(${red}, ${green}, 0)`;
+                        newRow.innerHTML += `
+                            <div class="processing-progress-bar h-1 w-full absolute bottom-0 left-0" 
+                                style="background-color: ${color}; width: ${progress}%"></div>
+                        `;
+                    }
+                } else if (data.status === 'Completed' || data.status === 'Success' || data.status === 'Saved') {
+                    statusColorClass = 'text-green-400';
+                    statusContent = data.status;
                 } else {
                     statusColorClass = 'text-red-400';
+                    statusContent = data.status;
                 }
 
                 const isLoadDisabled = (data.status !== 'Completed' && data.status !== 'Saved') || data.totalSongs == 0;
                 const loadClasses = isLoadDisabled ? 'text-gray-500' : 'hover:bg-gray-600 hover:text-white';
+                
+                const isProcessing = (data.status === 'Processing' || data.status === 'Uploading' || data.status === 'Downloading');
+                const actionButtonText = isProcessing ? 'Cancel' : 'Delete';
+                const actionButtonClass = isProcessing ? 'cancel-btn' : 'delete-btn';
+                const actionButtonColor = isProcessing ? 'text-yellow-500 hover:text-yellow-400' : 'text-red-500 hover:text-red-400';
 
                 newRow.innerHTML = `
-                <th scope="row" class="px-6 py-4 font-medium text-white whitespace-nowrap bg-black rounded-l-lg">${data.fileName}</th>
-                <td class="px-6 py-4 bg-black text-center">${data.totalSongs}</td>
-                <td class="px-6 py-4 bg-black text-center">${formatDuration(data.totalDuration)}</td>
-                <td class="px-6 py-4 bg-black text-center">${data.startTime}</td>
-                <td class="px-6 py-4 bg-black text-center">${data.endTime}</td>
-                <td class="px-6 py-4 bg-black text-center ${statusColorClass}">${data.status}</td>
-                <td class="px-6 py-4 bg-black text-center rounded-r-lg">
-                    <button id="action-menu-button-${data.id}" data-dropdown-toggle="action-menu-${data.id}" class="inline-flex items-center p-2 text-sm font-medium text-center text-gray-400 rounded-lg hover:bg-gray-800 focus:ring-4 focus:outline-none focus:ring-gray-700" type="button" 
-                            aria-label="Action menu" title="Action menu">
-                        <svg class="w-5 h-5" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 4 15">
-                            <path d="M3.5 1.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Zm0 6.041a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Zm0 5.959a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z"/>
-                        </svg>
-                    </button>
-                    <div id="action-menu-${data.id}" class="z-10 hidden bg-gray-700 divide-y divide-gray-600 rounded-lg shadow p-1">
-                        <ul class="py-2 text-sm text-gray-200" aria-labelledby="action-menu-button-${data.id}">
-                            <li>
-                                <button class="load-btn block w-full px-1 text-center py-1 ${loadClasses}" ${isLoadDisabled ? 'disabled' : ''}>Load</button>
-                            </li>
-                            <li>
-                                <button class="delete-btn block w-full px-1 py-1 text-center text-red-500 hover:bg-gray-600 hover:text-red-400">Delete</button>
-                            </li>
-                        </ul>
-                    </div>
-                </td>
-            `;
-
-                initFlowbite();
+                    <th scope="row" class="px-6 py-4 font-medium text-white whitespace-nowrap truncate overflow-hidden bg-black rounded-l-lg">${displayName}</th>
+                    <td class="px-6 py-4 bg-black text-center">${data.totalSongs}</td>
+                    <td class="px-6 py-4 bg-black text-center">${formatDuration(data.totalDuration)}</td>
+                    <td class="px-6 py-4 bg-black text-center">${data.detectedDuration ? formatDuration(data.detectedDuration) : '-'}</td>
+                    <td class="px-6 py-4 bg-black text-center">${data.startTime}</td>
+                    <td class="px-6 py-4 bg-black text-center">${data.endTime}</td>
+                    <td class="px-6 py-4 bg-black text-center ${statusColorClass}">${statusContent}</td>
+                    <td class="px-6 py-4 bg-black text-center rounded-r-lg">
+                        <button id="action-menu-button-${data.id}" data-dropdown-toggle="action-menu-${data.id}" class="inline-flex items-center p-2 text-sm font-medium text-center text-gray-400 rounded-lg hover:bg-gray-800 focus:ring-4 focus:outline-none focus:ring-gray-700" type="button" 
+                                aria-label="Action menu" title="Action menu">
+                            <svg class="w-5 h-5" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 4 15">
+                                <path d="M3.5 1.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Zm0 6.041a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Zm0 5.959a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z"/>
+                            </svg>
+                        </button>
+                        <div id="action-menu-${data.id}" class="z-10 hidden bg-gray-700 rounded-lg shadow overflow-hidden">
+                            <ul class="text-sm text-gray-200" aria-labelledby="action-menu-button-${data.id}">
+                                <li>
+                                    <button class="load-btn block w-full px-4 py-2 text-center ${loadClasses} rounded-t-lg" ${isLoadDisabled ? 'disabled' : ''}>Load</button>
+                                </li>
+                                <li>
+                                    <button class="${actionButtonClass} block w-full px-4 py-2 text-center ${actionButtonColor} hover:bg-gray-600 rounded-b-lg">${actionButtonText}</button>
+                                </li>
+                            </ul>
+                        </div>
+                    </td>
+                `;
 
                 return newRow;
             }
 
-
-            // Call this function when the page loads
             loadSavedData();
 
-            // Listen for a file to be selected
             fileInput.addEventListener('change', (event) => {
                 const file = event.target.files[0];
                 if (file) {
@@ -326,7 +786,6 @@
                 }
             });
 
-            // --- Drag and Drop Functionality (Optional but good UX) ---
             dragArea.addEventListener('dragover', (event) => {
                 event.preventDefault();
                 dragArea.classList.add('active');
@@ -336,12 +795,12 @@
             });
             dragArea.addEventListener('drop', (event) => {
                 event.preventDefault();
+                dragArea.classList.remove('active');
                 const file = event.dataTransfer.files[0];
                 if (file && file.type === "video/mp4") {
                     handleFileUpload(file);
                 } else {
                     alert("Please drop an MP4 video file.");
-                    dragArea.classList.remove('active');
                 }
             });
 
@@ -349,112 +808,418 @@
                 const startTime = formatDateTime(new Date());
                 const formData = new FormData();
                 formData.append('video', file);
+                const tempJobId = 'temp_' + Date.now();
 
                 try {
-                    const response = await fetch("{{ route('video.process') }}", {
-                        method: 'POST',
-                        headers: {
-                            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
-                            'Accept': 'application/json',
-                        },
-                        body: formData,
+                    const rowData = {
+                        id: tempJobId,
+                        fileName: file.name,  // This is already the original filename
+                        original_filename: file.name,  // ✅ ADD THIS explicitly
+                        totalSongs: '-',
+                        totalDuration: '-',
+                        startTime: startTime,
+                        endTime: '-',
+                        status: 'Uploading',
+                        uploadProgress: 0
+                    };
+
+                    const newRow = createTableRow(rowData);
+                    resultsTableBody.prepend(newRow);
+                    saveToLocalStorage(rowData);
+
+                    const xhr = new XMLHttpRequest();
+
+                    xhr.upload.addEventListener('progress', (e) => {
+                        if (e.lengthComputable) {
+                            const percentComplete = Math.round((e.loaded / e.total) * 100);
+                            console.log(`Upload progress: ${percentComplete}%`);
+                            updateUploadProgress(tempJobId, percentComplete);
+                        }
                     });
 
-                    if (!response.ok) {
-                        throw new Error(`Server responded with ${response.status}`);
-                    }
-
-                    const data = await response.json();
-
-                    if (data.success) {
-                        const jobId = data.job_id;
-
-                        // --- THIS IS THE NEW LOGIC ---
-                        let existingRow = document.querySelector(`tr[data-job-id="${jobId}"]`);
-
-                        const rowData = {
-                            id: jobId,
-                            fileName: file.name,
-                            totalSongs: 'Processing...',
-                            totalDuration: 'Processing...',
-                            startTime: startTime,
-                            endTime: 'Processing...',
-                            status: 'Processing'
-                        };
-
-                        if (existingRow) {
-                            console.log(`Job ${jobId} already in table. Updating status.`);
-                            updateRowInDOM(jobId, rowData);
+                    xhr.addEventListener('load', async () => {
+                        console.log('=== XHR LOAD EVENT ===');
+                        console.log('Status:', xhr.status);
+                        console.log('Response:', xhr.responseText);
+                        
+                        if (xhr.status === 200) {
+                            try {
+                                const data = JSON.parse(xhr.responseText);
+                                console.log('Parsed response:', data);
+                                
+                                if (data.success) {
+                                    const realJobId = data.job_id;
+                                    console.log('=== GOT REAL JOB ID ===');
+                                    console.log('Real Job ID:', realJobId);
+                                    console.log('Temp Job ID:', tempJobId);
+                                    
+                                    // Update DOM first
+                                    console.log('Updating job ID in DOM...');
+                                    updateJobIdInDOM(tempJobId, realJobId);
+                                    
+                                    // Update localStorage
+                                    console.log('Updating job ID in localStorage...');
+                                    updateJobIdInLocalStorage(tempJobId, realJobId);
+                                    
+                                    // Update row status to Processing
+                                    console.log('Updating row to Processing status...');
+                                    const processingData = {
+                                        id: realJobId,
+                                        status: 'Processing',
+                                        uploadProgress: 100,
+                                        original_filename: data.original_filename
+                                    };
+                                    
+                                    updateRowInDOM(realJobId, processingData);
+                                    updateLocalStorage(realJobId, processingData);
+                                    
+                                    console.log('=== UPDATE COMPLETE ===');
+                                    console.log('Job should now be polling with ID:', realJobId);
+                                    
+                                    // Verify the update worked
+                                    const updatedRow = document.querySelector(`tr[data-job-id="${realJobId}"]`);
+                                    console.log('Updated row found:', updatedRow !== null);
+                                    
+                                    const localData = JSON.parse(localStorage.getItem('videoProcessingData')) || [];
+                                    const updatedJob = localData.find(j => j.id === realJobId);
+                                    console.log('Updated job in localStorage:', updatedJob);
+                                    
+                                } else {
+                                    throw new Error(data.message || 'Failed to queue video');
+                                }
+                            } catch (parseError) {
+                                console.error('Error parsing response:', parseError);
+                                throw parseError;
+                            }
                         } else {
-                            console.log(`Adding new row for job ${jobId}.`);
-                            const newRow = createTableRow(rowData);
-                            resultsTableBody.prepend(newRow);
+                            throw new Error(`Server responded with ${xhr.status}`);
                         }
+                    });
 
-                        // This will now correctly "upsert" the data
-                        saveToLocalStorage(rowData);
+                    xhr.addEventListener('error', (e) => {
+                        console.error('=== XHR ERROR ===', e);
+                        updateRowInDOM(tempJobId, {
+                            status: 'Upload Failed',
+                            endTime: formatDateTime(new Date())
+                        });
+                        updateLocalStorage(tempJobId, {
+                            status: 'Upload Failed',
+                            endTime: formatDateTime(new Date())
+                        });
+                    });
 
-                    } else {
-                        throw new Error(data.message || 'Failed to queue video');
-                    }
+                    xhr.open('POST', "{{ route('video.process') }}");
+                    xhr.setRequestHeader('X-CSRF-TOKEN', document.querySelector('meta[name="csrf-token"]').content);
+                    xhr.setRequestHeader('Accept', 'application/json');
+                    xhr.send(formData);
 
                 } catch (error) {
-                    console.error('Upload failed:', error);
-                    songResults.innerHTML = `<p class="text-red-400 text-center">Processing failed. Please try again.</p>`;
+                    console.error('=== UPLOAD EXCEPTION ===', error);
+                    updateRowInDOM(tempJobId, {
+                        status: 'Upload Failed',
+                        endTime: formatDateTime(new Date())
+                    });
+                    updateLocalStorage(tempJobId, {
+                        status: 'Upload Failed',
+                        endTime: formatDateTime(new Date())
+                    });
+                } finally {
+                    fileInput.value = '';
+                    dragArea.classList.remove('active');
                 }
             }
 
+            function updateUploadProgress(jobId, percentage) {
+                const targetRow = document.querySelector(`tr[data-job-id="${jobId}"]`);
+                if (!targetRow) return;
+
+                const red = Math.round(255 * (1 - percentage / 100));
+                const green = Math.round(255 * (percentage / 100));
+                const color = `rgb(${red}, ${green}, 0)`;
+                
+                let progressBar = targetRow.querySelector('.upload-progress-bar');
+                if (!progressBar) {
+                    progressBar = document.createElement('div');
+                    progressBar.className = 'upload-progress-bar h-1 w-full absolute bottom-0 left-0';
+                    targetRow.style.position = 'relative';
+                    targetRow.appendChild(progressBar);
+                }
+                
+                progressBar.style.backgroundColor = color;
+                progressBar.style.width = `${percentage}%`;
+                
+                const statusCell = targetRow.cells[6];
+                statusCell.innerHTML = `
+                    <div class="flex items-center justify-center">
+                        <span class="text-yellow-400 text-xs">Uploading ${percentage}%</span>
+                    </div>
+                `;
+
+                updateLocalStorage(jobId, { uploadProgress: percentage });
+            }
+
+            function updateJobIdInDOM(oldId, newId) {
+                const targetRow = document.querySelector(`tr[data-job-id="${oldId}"]`);
+                if (targetRow) {
+                    targetRow.setAttribute('data-job-id', newId);
+                }
+            }
+
+            function updateJobIdInLocalStorage(oldId, newId) {
+                const existingData = JSON.parse(localStorage.getItem('videoProcessingData')) || [];
+                const updatedData = existingData.map(item => {
+                    if (item.id === oldId) {
+                        return { ...item, id: newId };
+                    }
+                    return item;
+                });
+                localStorage.setItem('videoProcessingData', JSON.stringify(updatedData));
+            }
 
             async function checkAllProcessingJobs() {
-                // 1. Get the source of truth from localStorage
                 const allJobs = JSON.parse(localStorage.getItem('videoProcessingData')) || [];
+                const processingJobs = allJobs.filter(job => 
+                    job.status === 'Processing' || 
+                    job.status === 'Downloading' || 
+                    job.status === 'Uploading'
+                );
 
-                // 2. Find only the jobs that actually need checking
-                const processingJobs = allJobs.filter(job => job.status === 'Processing');
-
-                // 3. If there are no jobs to check, do nothing.
                 if (processingJobs.length === 0) {
                     return;
                 }
 
-                // 4. Check each processing job
                 for (const job of processingJobs) {
+                    // CRITICAL FIX: Skip temporary IDs
+                    if (job.id.toString().startsWith('temp_')) {
+                        console.log(`Skipping temp job ID: ${job.id}`);
+                        continue;
+                    }
+
                     try {
-                        const response = await fetch(`/job-status/${job.id}`);
-                        const data = await response.json();
+                        // Check for progress updates
+                        const progressResponse = await fetch(`/get-progress/${job.id}`);
+                        
+                        // Handle job not found
+                        if (progressResponse.status === 404) {
+                            console.warn(`Job ${job.id} not found in database, removing from localStorage`);
+                            updateRowInDOM(job.id, {
+                                status: 'Not Found',
+                                endTime: formatDateTime(new Date())
+                            });
+                            updateLocalStorage(job.id, {
+                                status: 'Not Found'
+                            });
+                            continue;
+                        }
+                        
+                        if (progressResponse.ok) {
+                            const progressData = await progressResponse.json();
+                            
+                            if (progressData.status === 'not_found') {
+                                console.warn(`Job ${job.id} marked as not found`);
+                                updateRowInDOM(job.id, {
+                                    status: 'Not Found',
+                                    endTime: formatDateTime(new Date())
+                                });
+                                updateLocalStorage(job.id, {
+                                    status: 'Not Found'
+                                });
+                                continue;
+                            }
+                            
+                            if (progressData.progress !== undefined) {
+                                updateRowInDOM(job.id, {
+                                    status: 'Processing',
+                                    processingProgress: progressData.progress
+                                });
+                                updateLocalStorage(job.id, {
+                                    processingProgress: progressData.progress
+                                });
+                            }
+                        }
+                        
+                        // Also check for status updates
+                        const statusResponse = await fetch(`/job-status/${job.id}`);
+                        
+                        // Handle job not found
+                        if (statusResponse.status === 404) {
+                            console.warn(`Job ${job.id} not found during status check`);
+                            updateRowInDOM(job.id, {
+                                status: 'Not Found',
+                                endTime: formatDateTime(new Date())
+                            });
+                            updateLocalStorage(job.id, {
+                                status: 'Not Found'
+                            });
+                            continue;
+                        }
+                        
+                        if (!statusResponse.ok) {
+                            console.error(`Status check failed for job ${job.id}`);
+                            continue;
+                        }
+                        
+                        const data = await statusResponse.json();
+                        
+                        if (data.status === 'not_found') {
+                            updateRowInDOM(job.id, {
+                                status: 'Not Found',
+                                endTime: formatDateTime(new Date())
+                            });
+                            updateLocalStorage(job.id, {
+                                status: 'Not Found'
+                            });
+                            continue;
+                        }
 
                         if (data.status === 'completed') {
-                            const completionTime = formatDateTime(new Date());
-                            const updates = {
-                                status: 'Completed',
-                                endTime: completionTime,
-                                totalSongs: data.results.length,
-                                results: data.results,
-                                video_url: data.video_url,
-                                totalDuration: data.duration
-                            };  
+                            try {
+                                // Finalize the job
+                                const finalizeResponse = await fetch(`/finalize-job/${job.id}`, {
+                                    method: 'POST',
+                                    headers: {
+                                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
+                                        'Accept': 'application/json'
+                                    }
+                                });
 
-                            // Update the data in both places: the DOM and localStorage
-                            updateRowInDOM(job.id, updates);
-                            updateLocalStorage(job.id, updates);
-
-                            fetch(`/finalize-job/${job.id}`, {
-                                method: 'POST',
-                                headers: {
-                                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'), // Important for security
-                                    'Accept': 'application/json'
+                                if (!finalizeResponse.ok) {
+                                    throw new Error('Finalization failed');
                                 }
-                            })
-                                .then(response => response.json())
-                                .then(finalizeData => {
-                                    console.log('Finalization response:', finalizeData);
-                                })
 
-                        } else if (data.status === 'failed') {
+                                const finalizeData = await finalizeResponse.json();
+                                console.log('Finalization response:', finalizeData);
+
+                                if (finalizeData.success) {
+                                    // Fetch the updated job to get szfileid
+                                    const updatedJobResponse = await fetch(`/jobs/${job.id}`);
+                                    const updatedJobData = await updatedJobResponse.json();
+                                    console.log('Updated job data with szfileid:', updatedJobData);
+                                    
+                                    // Use the finalized items to build results array
+                                    const items = finalizeData.data.items || [];
+                                    
+                                    // Convert database items back to the format your frontend expects
+                                    const results = items.map(item => ({
+                                        song: `${item.szartistname} - ${item.szsongtitle}`,
+                                        artist: item.szartistname,
+                                        position: '0:00 - 0:00',
+                                        confidence: item.rn_songsong_id,
+                                        szcuesheetid: item.szcuesheetid,
+                                        shitem: item.shitem
+                                    }));
+
+                                    // Calculate detected duration from the original job results
+                                    let detectedDuration = 0;
+                                    let originalResults = data.results;
+                                    if (typeof originalResults === 'string') {
+                                        originalResults = JSON.parse(originalResults);
+                                    }
+                                    
+                                    // Remove progress if it exists
+                                    if (originalResults && originalResults.progress) {
+                                        delete originalResults.progress;
+                                    }
+                                    
+                                    // Convert to array and calculate duration
+                                    if (originalResults && typeof originalResults === 'object') {
+                                        const resultsArray = Array.isArray(originalResults) ? 
+                                            originalResults : 
+                                            Object.values(originalResults).filter(item => item && item.song);
+                                        
+                                        resultsArray.forEach(song => {
+                                            if (song.position) {
+                                                const timeParts = song.position.split(' - ');
+                                                if (timeParts.length === 2) {
+                                                    const startSeconds = timeToSeconds(timeParts[0]);
+                                                    const endSeconds = timeToSeconds(timeParts[1]);
+                                                    const duration = endSeconds - startSeconds;
+                                                    detectedDuration += duration > 0 ? duration : 0;
+                                                }
+                                            }
+                                        });
+                                    }
+
+                                    // ✅ FIX: Get total duration from the response
+                                    const totalDuration = data.duration || 0;
+                                    
+                                    console.log('Duration values:', {
+                                        totalDuration: totalDuration,
+                                        detectedDuration: detectedDuration,
+                                        formattedTotal: formatDuration(totalDuration),
+                                        formattedDetected: formatDuration(detectedDuration)
+                                    });
+
+                                    const completionTime = formatDateTime(new Date());
+                                    const updates = {
+                                        status: 'Completed',
+                                        endTime: completionTime,
+                                        totalSongs: finalizeData.data.total_songs_recognized || items.length,
+                                        results: results,
+                                        video_url: data.video_url,
+                                        totalDuration: totalDuration,  // ✅ Store the actual duration in seconds
+                                        detectedDuration: detectedDuration,
+                                        szfileid: updatedJobData.szfileid,
+                                        original_filename: updatedJobData.original_filename
+                                    };
+
+                                    console.log('Updating row with:', updates);
+
+                                    updateRowInDOM(job.id, updates);
+                                    updateLocalStorage(job.id, updates);
+                                }
+                                
+                            } catch (finalizeError) {
+                                console.error('Finalization error:', finalizeError);
+                                // Fallback to using job results if finalization fails
+                                let results = data.results;
+                                if (typeof results === 'string') {
+                                    results = JSON.parse(results);
+                                }
+                                
+                                // Remove progress and convert to array
+                                if (results && results.progress) {
+                                    delete results.progress;
+                                }
+                                
+                                if (results && typeof results === 'object' && !Array.isArray(results)) {
+                                    results = Object.values(results).filter(item => item && item.song);
+                                }
+                                
+                                let detectedDuration = 0;
+                                if (Array.isArray(results)) {
+                                    results.forEach(song => {
+                                        if (song.position) {
+                                            const timeParts = song.position.split(' - ');
+                                            const startSeconds = timeToSeconds(timeParts[0]);
+                                            const endSeconds = timeToSeconds(timeParts[1]);
+                                            detectedDuration += (endSeconds - startSeconds);
+                                        }
+                                    });
+                                }
+
+                                // ✅ FIX: Use duration from response
+                                const totalDuration = data.duration || 0;
+
+                                const completionTime = formatDateTime(new Date());
+                                const updates = {
+                                    status: 'Completed',
+                                    endTime: completionTime,
+                                    totalSongs: Array.isArray(results) ? results.length : 0,
+                                    results: results,
+                                    video_url: data.video_url,
+                                    totalDuration: totalDuration,  // ✅ Store actual duration
+                                    detectedDuration: detectedDuration
+                                };
+
+                                updateRowInDOM(job.id, updates);
+                                updateLocalStorage(job.id, updates);
+                            }
+                        } else if (data.status === 'failed' || data.status === 'cancelled') {
                             const updates = {
-                                totalDuration: 'Failed',
+                                totalDuration: data.status === 'failed' ? 'Failed' : 'Cancelled',
                                 totalSongs: 0,
-                                status: 'Failed',
+                                status: data.status === 'failed' ? 'Failed' : 'Cancelled',
                                 endTime: formatDateTime(new Date())
                             };
                             updateRowInDOM(job.id, updates);
@@ -463,60 +1228,190 @@
 
                     } catch (error) {
                         console.error(`Error checking job ${job.id} status:`, error);
+                        // Don't update status on network errors - might be temporary
                     }
+                }
+            }
+
+            function cleanupLocalStorage() {
+                const allJobs = JSON.parse(localStorage.getItem('videoProcessingData')) || [];
+                
+                // Remove jobs marked as "Not Found"
+                const cleanedJobs = allJobs.filter(job => job.status !== 'Not Found');
+                
+                if (cleanedJobs.length !== allJobs.length) {
+                    localStorage.setItem('videoProcessingData', JSON.stringify(cleanedJobs));
+                    console.log(`Cleaned up ${allJobs.length - cleanedJobs.length} jobs from localStorage`);
+                }
+            }
+
+            async function cancelJob(rowElement, jobId) {
+                if (!confirm('Are you sure you want to cancel this job?')) {
+                    return;
+                }
+                
+                try {
+                    const response = await fetch(`/cancel-job/${jobId}`, {
+                        method: 'POST',
+                        headers: {
+                            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
+                            'Accept': 'application/json',
+                        }
+                    });
+                    
+                    if (response.ok) {
+                        const updates = {
+                            status: 'Cancelled',
+                            endTime: formatDateTime(new Date())
+                        };
+                        updateRowInDOM(jobId, updates);
+                        updateLocalStorage(jobId, updates);
+                        
+                        const actionCell = rowElement.cells[7];
+                        const cancelBtn = actionCell.querySelector('.cancel-btn');
+                        if (cancelBtn) {
+                            cancelBtn.className = 'delete-btn block w-full px-1 py-1 text-center text-red-500 hover:text-red-400 hover:bg-gray-600';
+                            cancelBtn.textContent = 'Delete';
+                        }
+                    } else {
+                        alert('Failed to cancel job');
+                    }
+                } catch (error) {
+                    console.error('Error cancelling job:', error);
+                    alert('Error cancelling job');
                 }
             }
 
             function updateRowInDOM(jobId, updates) {
                 const targetRow = document.querySelector(`tr[data-job-id="${jobId}"]`);
-                if (!targetRow) return; // Exit if the row isn't on the page
+                if (!targetRow) return;
 
                 if (updates.totalSongs !== undefined) targetRow.cells[1].textContent = updates.totalSongs;
-                if (updates.endTime !== undefined) targetRow.cells[4].textContent = updates.endTime;
                 if (updates.totalDuration !== undefined) {
                     targetRow.cells[2].textContent = formatDuration(updates.totalDuration);
                 }
-                if (updates.status !== undefined) {
-                    targetRow.cells[5].textContent = updates.status;
-                    let statusColorClass = 'text-red-400';
-                    if (updates.status === 'Completed') statusColorClass = 'text-green-400';
-                    else if (updates.status === 'Processing') statusColorClass = 'text-yellow-400';
-                    targetRow.cells[5].className = `px-6 py-4 ${statusColorClass}`;
+                if (updates.detectedDuration !== undefined) {
+                    targetRow.cells[3].textContent = formatDuration(updates.detectedDuration);
                 }
+                if (updates.endTime !== undefined) targetRow.cells[5].textContent = updates.endTime;
+                
+                if (updates.status !== undefined) {
+                    const statusCell = targetRow.cells[6];
+                    let statusContent = '';
+                    let statusColorClass = '';
+                    
+                    if (updates.status === 'Uploading') {
+                        statusColorClass = 'text-yellow-400';
+                        const progress = updates.uploadProgress || 0;
+                        const red = Math.round(255 * (1 - progress / 100));
+                        const green = Math.round(255 * (progress / 100));
+                        const color = `rgb(${red}, ${green}, 0)`;
+                        
+                        statusContent = `
+                            <div class="flex items-center justify-center">
+                                <span class="text-yellow-400 text-xs">Uploading ${progress}%</span>
+                            </div>
+                        `;
+                        
+                        let progressBar = targetRow.querySelector('.upload-progress-bar');
+                        if (!progressBar) {
+                            progressBar = document.createElement('div');
+                            progressBar.className = 'upload-progress-bar h-1 w-full absolute bottom-0 left-0';
+                            targetRow.style.position = 'relative';
+                            targetRow.appendChild(progressBar);
+                        }
+                        
+                        progressBar.style.backgroundColor = color;
+                        progressBar.style.width = `${progress}%`;
+                    } else if (updates.status === 'Processing') {
+                        statusColorClass = 'text-yellow-400';
+                        const progress = updates.processingProgress || 0;
+                        
+                        statusContent = `
+                            <div class="flex items-center justify-center">
+                                <svg class="animate-spin h-4 w-4 mr-2" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                                </svg>
+                                <span>Processing${progress > 0 ? ` ${progress}%` : ''}</span>
+                            </div>
+                        `;
+                        
+                        // Add or update progress bar for processing
+                        let progressBar = targetRow.querySelector('.processing-progress-bar');
+                        if (!progressBar) {
+                            progressBar = document.createElement('div');
+                            progressBar.className = 'processing-progress-bar h-1 w-full absolute bottom-0 left-0';
+                            targetRow.style.position = 'relative';
+                            targetRow.appendChild(progressBar);
+                        }
+                        
+                        // Calculate color transition from red to green
+                        const red = Math.round(255 * (1 - progress / 100));
+                        const green = Math.round(255 * (progress / 100));
+                        const color = `rgb(${red}, ${green}, 0)`;
+                        
+                        progressBar.style.backgroundColor = color;
+                        progressBar.style.width = `${progress}%`;
+                    } else if (updates.status === 'Completed' || updates.status === 'Success' || updates.status === 'Saved') {
+                        statusColorClass = 'text-green-400';
+                        statusContent = updates.status;
+                        
+                        // Remove both progress bars
+                        const uploadProgressBar = targetRow.querySelector('.upload-progress-bar');
+                        const processingProgressBar = targetRow.querySelector('.processing-progress-bar');
+                        if (uploadProgressBar) uploadProgressBar.remove();
+                        if (processingProgressBar) processingProgressBar.remove();
+                    } else {
+                        statusColorClass = 'text-red-400';
+                        statusContent = updates.status;
+                        
+                        // Remove both progress bars
+                        const uploadProgressBar = targetRow.querySelector('.upload-progress-bar');
+                        const processingProgressBar = targetRow.querySelector('.processing-progress-bar');
+                        if (uploadProgressBar) uploadProgressBar.remove();
+                        if (processingProgressBar) processingProgressBar.remove();
+                    }
+                    
+                    statusCell.className = `px-6 py-4 bg-black text-center ${statusColorClass}`;
+                    statusCell.innerHTML = statusContent;
+                    
+                    // Update Load button state
+                    const actionCell = targetRow.cells[7];
+                    const loadBtn = actionCell.querySelector('.load-btn');
+                    
+                    if (loadBtn) {
+                        const canLoad = (updates.status === 'Completed' || updates.status === 'Saved') && 
+                                    (updates.totalSongs && updates.totalSongs > 0);
+                        
+                        if (canLoad) {
+                            loadBtn.disabled = false;
+                            loadBtn.className = 'load-btn block w-full px-1 text-center py-1 hover:bg-gray-600 hover:text-white';
+                        } else {
+                            loadBtn.disabled = true;
+                            loadBtn.className = 'load-btn block w-full px-1 text-center py-1 text-gray-500';
+                        }
+                    }
+                    
+                    // Update Cancel/Delete button
+                    const actionBtn = actionCell.querySelector('.cancel-btn, .delete-btn');
+                    if (actionBtn) {
+                        const isProcessing = (updates.status === 'Processing' || updates.status === 'Uploading');
+                        
+                        if (isProcessing) {
+                            actionBtn.className = 'cancel-btn block w-full px-1 py-1 text-center text-yellow-500 hover:text-yellow-400 hover:bg-gray-600';
+                            actionBtn.textContent = 'Cancel';
+                        } else {
+                            actionBtn.className = 'delete-btn block w-full px-1 py-1 text-center text-red-500 hover:text-red-400 hover:bg-gray-600';
+                            actionBtn.textContent = 'Delete';
+                        }
+                    }
+                }
+
             }
 
             setInterval(checkAllProcessingJobs, 3000);
 
-            function updateTableRow(jobId, updates) {
-                const rows = resultsTableBody.getElementsByTagName('tr');
-                for (let i = 0; i < rows.length; i++) {
-                    const row = rows[i];
-                    const rowId = row.querySelector('th').textContent === jobId ? jobId : null;
-                    
-                    if (rowId === jobId) {
-                        if (updates.totalSongs) {
-                            row.cells[1].textContent = updates.totalSongs;
-                        }
-                        if (updates.totalDuration) {
-                            row.cells[2].textContent = updates.totalDuration;
-                        }
-                        if (updates.endTime) {
-                            row.cells[4].textContent = updates.endTime;
-                        }
-                        if (updates.status) {
-                            row.cells[5].textContent = updates.status;
-                            row.cells[5].className = `px-6 py-4 ${
-                                updates.status === 'Completed' ? 'text-green-400' : 
-                                updates.status === 'Processing' ? 'text-yellow-400' : 'text-red-400'
-                            }`;
-                        }
-                        
-                        updateLocalStorage(jobId, updates);
-                        break;
-                    }
-                }
-            }
-            
             function updateLocalStorage(jobId, updates) {
                 const existingData = JSON.parse(localStorage.getItem('videoProcessingData')) || [];
                 const updatedData = existingData.map(item => {
@@ -532,31 +1427,38 @@
                 if (!timeStr || typeof timeStr !== 'string') {
                     return 0;
                 }
-                const [minutes, seconds] = timeStr.split(/[:.]/).map(Number);
-                if (isNaN(minutes) || isNaN(seconds)) {
-                    return 0;
+                const parts = timeStr.split(':').map(Number);
+                
+                if (parts.length === 2) {
+                    // MM:SS format
+                    const [minutes, seconds] = parts;
+                    return (minutes * 60) + seconds;
+                } else if (parts.length === 3) {
+                    // HH:MM:SS format
+                    const [hours, minutes, seconds] = parts;
+                    return (hours * 3600) + (minutes * 60) + seconds;
                 }
-                return (minutes * 60) + seconds;
+                
+                return 0;
             }
 
             function secondsToTime(totalSeconds) {
                 if (isNaN(totalSeconds) || totalSeconds < 0) {
                     return '00:00';
                 }
-                const minutes = Math.floor(totalSeconds / 60);
-                const seconds = totalSeconds % 60;
+                const seconds = Math.floor(totalSeconds);
+                const minutes = Math.floor(seconds / 60);
+                const remainingSeconds = seconds % 60;
 
                 const paddedMinutes = String(minutes).padStart(2, '0');
-                const paddedSeconds = String(seconds).padStart(2, '0');
+                const paddedSeconds = String(remainingSeconds).padStart(2, '0');
 
                 return `${paddedMinutes}:${paddedSeconds}`;
             }
 
             function displaySongResults(results) {
-                
                 currentSongResults = results;
                 const songResultsContainer = document.getElementById('song-results');
-
                 songResultsContainer.innerHTML = '';
 
                 if (results && results.length > 0) {
@@ -564,75 +1466,122 @@
                     table.className = 'w-full text-sm text-left text-white';
 
                     table.innerHTML = `
-            <thead class="text-xs text-gray-400">
-                <tr>
-                    <th scope="col" class="py-3 px-4 text-xs"><input type="checkbox" class="bg-gray-900 border-gray-600 rounded focus:ring-blue-600"></th>
-                    <th scope="col" class="py-3 px-2 text-xs">No</th>
-                    <th scope="col" class="py-3 px-6 text-xs">Song Title</th>
-                    <th scope="col" class="py-3 px-6 text-xs">Start Time</th>
-                    <th scope="col" class="py-3 px-6 text-xs">End Time</th>
-                    <th scope="col" class="py-3 px-6 text-xs">Duration</th>
-                    <th scope="col" class="py-3 px-6 text-xs"></th>
-                </tr>
-            </thead>
-        `;
+                        <thead class="text-xs text-gray-400">
+                            <tr>
+                                <th scope="col" class="py-3 px-4 text-xs">
+                                    <input type="checkbox" id="selectAllCheckbox" class="bg-gray-900 border-gray-600 rounded focus:ring-blue-600">
+                                </th>
+                                <th scope="col" class="py-3 px-2 text-xs"><button class="sort-btn" data-sort-key="no">No <span class="sort-arrow"></span></button></th>
+                                <th scope="col" class="py-3 px-6 text-xs"><button class="sort-btn" data-sort-key="title">Song Title <span class="sort-arrow"></span></button></th>
+                                <th scope="col" class="py-3 px-6 text-xs"><button class="sort-btn" data-sort-key="start">Start Time <span class="sort-arrow"></span></button></th>
+                                <th scope="col" class="py-3 px-6 text-xs">End Time</th>
+                                <th scope="col" class="py-3 px-6 text-xs"><button class="sort-btn" data-sort-key="duration">Duration <span class="sort-arrow"></span></button></th>
+                            </tr>
+                        </thead>
+                    `;
 
                     const tbody = document.createElement('tbody');
 
                     results.forEach((song, index) => {
+                        // Normalize/derive artist if missing (some completed-job payloads only have `song` as "Artist - Title")
+                        let artistName = '';
+                        if (song) {
+                            if (song.artist) artistName = song.artist;
+                            else if (song.szartistname) artistName = song.szartistname;
+                            else if (song.artistName) artistName = song.artistName;
+                            else if (song.song && typeof song.song === 'string' && song.song.includes(' - ')) {
+                                artistName = song.song.split(' - ')[0].trim();
+                            }
+                        }
+                        if (!artistName) artistName = 'Unknown Artist';
                         const row = document.createElement('tr');
                         row.className = 'border-b border-gray-800 hover:bg-gray-800';
 
                         const timeParts = song.position ? song.position.split(' - ') : [];
                         let startTime = timeParts[0] || 'N/A'; 
+                        let endTime = timeParts[1] || 'N/A';
+                        
+                        // Handle edge case where time might have negative sign
                         if (startTime.includes('-')) {
-                            startTime = '00:00';
+                            startTime = '0:00';
                         }
-                        const endTime = timeParts[1] || 'N/A';
 
+                        // Calculate duration
                         const startSeconds = timeToSeconds(startTime);
                         const endSeconds = timeToSeconds(endTime);
                         const durationInSeconds = endSeconds - startSeconds;
-                        const duration = secondsToTime(durationInSeconds);
+                        
+                        // ✅ FIX: Format duration consistently as MM:SS (not HH:MM:SS)
+                        const duration = formatTimeMMSS(durationInSeconds);
 
                         row.innerHTML = `
-                <td class="py-4 px-4"><input type="checkbox" data-index="${index}" class="bg-gray-900 border-gray-600 rounded song-checkbox focus:ring-blue-600"></td>
-                <td class="py-4 px-2">${index + 1}</td>
-                <td scope="row" class="py-4 px-6 font-medium whitespace-nowrap text-xs">
-                    <div>${song.song || 'Unknown Song'}</div>
-                    <div class="text-xs text-gray-400">${song.artist || 'Unknown Artist'}</div>
-                </td>
-                <td class="py-4 px-6 text-xs">${startTime || 'N/A'}</td>
-                <td class="py-4 px-6 text-xs">${endTime || 'N/A'}</td>
-                <td class="py-4 px-6 text-xs">${duration || 'N/A'}</td>
-                <td class="py-4 px-6 text-xs text-center text-lg font-bold text-gray-400">
-        <button class="song-detail-btn"
-                data-cuesheetid="${song.szcuesheetid}"
-                data-shitem="${song.shitem}">⋮</button>
-    </td>
-            `;
+                            <td class="py-4 px-4"><input type="checkbox" data-index="${index}" class="bg-gray-900 border-gray-600 rounded song-checkbox focus:ring-blue-600"></td>
+                            <td class="py-4 px-2">${index + 1}</td>
+                            <td scope="row" class="py-4 px-6 font-medium whitespace-nowrap text-xs">
+                                <div>${song.song || (song.szsongtitle ? song.szsongtitle : 'Unknown Song')}</div>
+                                <div class="text-xs text-gray-400">${artistName}</div>
+                            </td>
+                            <td class="py-4 px-6 text-xs">${startTime || 'N/A'}</td>
+                            <td class="py-4 px-6 text-xs">${endTime || 'N/A'}</td>
+                            <td class="py-4 px-6 text-xs">${duration || 'N/A'}</td>
+                            
+                        `;
                         tbody.appendChild(row);
                     });
 
                     table.appendChild(tbody);
                     songResultsContainer.appendChild(table);
 
-                } else {
+                    // ADD SELECT ALL FUNCTIONALITY
+                    const selectAllCheckbox = document.getElementById('selectAllCheckbox');
+                    const songCheckboxes = document.querySelectorAll('.song-checkbox');
 
+                    selectAllCheckbox.addEventListener('change', function() {
+                        songCheckboxes.forEach(checkbox => {
+                            checkbox.checked = this.checked;
+                        });
+                    });
+
+                    // Update select-all when individual checkboxes change
+                    songCheckboxes.forEach(checkbox => {
+                        checkbox.addEventListener('change', function() {
+                            const allChecked = Array.from(songCheckboxes).every(cb => cb.checked);
+                            const someChecked = Array.from(songCheckboxes).some(cb => cb.checked);
+                            selectAllCheckbox.checked = allChecked;
+                            selectAllCheckbox.indeterminate = someChecked && !allChecked;
+                        });
+                    });
+
+                } else {
                     songResultsContainer.innerHTML = `<p class="text-gray-400 text-center">No songs were recognized in this video.</p>`;
                 }
             }
 
+            function formatTimeMMSS(totalSeconds) {
+                if (isNaN(totalSeconds) || totalSeconds < 0) {
+                    return '0:00';
+                }
+                
+                const seconds = Math.floor(totalSeconds);
+                const minutes = Math.floor(seconds / 60);
+                const remainingSeconds = seconds % 60;
+                
+                // Format as M:SS (no leading zero on minutes)
+                return `${minutes}:${remainingSeconds.toString().padStart(2, '0')}`;
+            }
+
             returnToUploadBtn.addEventListener('click', () => {
-
                 const videoContainer = document.getElementById('video-container');
-
                 videoContainer.classList.add('hidden');
                 mainVideo.pause();
                 mainVideo.src = ''; 
                 dragArea.classList.remove('hidden');
                 songResults.innerHTML = `<p class="text-gray-400 text-center">Song recognition results will appear here...</p>`;
                 urlInput.value = '';
+                currentProcessData = null;
+                currentSongResults = [];
+                // Ensure Save All is visible again when returning to upload
+                if (saveAllBtn) saveAllBtn.style.display = '';
             });
 
             // YouTube processing
@@ -669,9 +1618,6 @@
 
                     if (data.success) {
                         const jobId = data.job_id;
-
-                        // --- THIS IS THE NEW LOGIC ---
-                        // Check if a row with this ID already exists
                         let existingRow = document.querySelector(`tr[data-job-id="${jobId}"]`);
 
                         const rowData = {
@@ -685,17 +1631,14 @@
                         };
 
                         if (existingRow) {
-                            // If it exists, just update it
                             console.log(`Job ${jobId} already in table. Updating status.`);
                             updateRowInDOM(jobId, rowData);
                         } else {
-                            // If it doesn't exist, create a new one
                             console.log(`Adding new row for job ${jobId}.`);
                             const newRow = createTableRow(rowData);
                             resultsTableBody.prepend(newRow);
                         }
 
-                        // This will now correctly "upsert" the data
                         saveToLocalStorage(rowData);
 
                     } else {
@@ -710,43 +1653,6 @@
                 }
             });
 
-            document.querySelectorAll('.song-detail-btn').forEach(btn => {
-                btn.addEventListener('click', async () => {
-                    const szcuesheetid = btn.getAttribute('data-cuesheetid');
-                    const shitem = btn.getAttribute('data-shitem');
-                    try {
-                        const response = await fetch(`/cuesheet-item/${szcuesheetid}/${shitem}`);
-                        if (!response.ok) throw new Error('Failed to fetch details');
-                        const details = await response.json();
-
-                        showSongDetailModal(details);
-                    } catch (err) {
-                        showSongDetailModal({ song_title: 'Not found', artist_name: '-', composer_name: '-' });
-                    }
-                });
-            });
-
-            function showSongDetailModal(details) {
-                // Remove previous modal
-                const oldModal = document.getElementById('song-detail-modal');
-                if (oldModal) oldModal.remove();
-
-                // Create modal
-                const modal = document.createElement('div');
-                modal.id = 'song-detail-modal';
-                modal.className = 'fixed top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 bg-gray-800 text-white p-6 rounded-lg shadow-lg z-50';
-                modal.innerHTML = `
-        <h3 class="font-bold text-lg mb-2">Song Details</h3>
-        <p><strong>Song Title:</strong> ${details.song_title || 'Unknown'}</p>
-        <p><strong>Artist:</strong> ${details.artist_name || 'Unknown'}</p>
-        <p><strong>Composer:</strong> ${details.composer_name || 'Unknown'}</p>
-        <button class="mt-4 bg-blue-700 px-4 py-2 rounded" onclick="document.getElementById('song-detail-modal').remove()">Close</button>
-    `;
-                document.body.appendChild(modal);
-            }
-
-
-            // Cancel button
             cancelBtn.addEventListener('click', () => {
                 urlInput.value = '';
                 mainVideo.src = '';
@@ -755,63 +1661,130 @@
                 currentProcessData = null;
             });
 
-            // Save All button
-            saveAllBtn.addEventListener('click', () => {
+            // FIXED: Save All button - now saves to database
+            saveAllBtn.addEventListener('click', async () => {
                 if (!currentProcessData) {
                     alert("There are no results to save. Please process a video first.");
                     return;
                 }
 
-                // Get all checked song checkboxes
                 const checkedBoxes = document.querySelectorAll('.song-checkbox:checked');
 
-                // If nothing is checked, optional: alert or handle
                 if (checkedBoxes.length === 0) {
                     alert('Please select at least one song to save.');
                     return;
                 }
 
-                // Sum durations for checked songs only
-                let totalDurationSeconds = 0;
+                // Collect selected songs
+                const selectedSongs = [];
+                let detectedDurationSeconds = 0;
+                
                 checkedBoxes.forEach(checkbox => {
                     const index = parseInt(checkbox.getAttribute('data-index'));
                     const song = currentSongResults[index];
-                    if (song && song.position) {
-                        const timeParts = song.position.split(' - ');
-                        const startSeconds = timeToSeconds(timeParts[0]);
-                        const endSeconds = timeToSeconds(timeParts[1]);
-                        const duration = endSeconds - startSeconds;
-                        totalDurationSeconds += duration > 0 ? duration : 0;
+                    if (song) {
+                        selectedSongs.push(song);
+                        
+                        // Calculate duration
+                        if (song.position) {
+                            const timeParts = song.position.split(' - ');
+                            const startSeconds = timeToSeconds(timeParts[0]);
+                            const endSeconds = timeToSeconds(timeParts[1]);
+                            const duration = endSeconds - startSeconds;
+                            detectedDurationSeconds += duration > 0 ? duration : 0;
+                        }
                     }
                 });
 
-                // Format the summed duration for display
-                const formattedDuration = formatDuration(totalDurationSeconds);
+                // Get the original filename and create a saved version
+                const originalJobId = currentProcessData.jobId || currentProcessData.id;
+                const originalFileName = currentProcessData.fileName;
+                
+                // ✅ FIX: Ensure we have total duration from currentProcessData
+                const totalDuration = currentProcessData.totalDuration || 0;
+                
+                console.log('Saving cuesheet with:', {
+                    originalJobId,
+                    selectedSongs: selectedSongs.length,
+                    detectedDuration: detectedDurationSeconds,
+                    totalDuration: totalDuration,  // Should not be 0
+                    originalFileName
+                });
+                
+                // Create display name with " (Saved)" suffix
+                const displayFileName = originalFileName.replace(/\.(mp4|mov|mkv)$/i, ' (Saved).$1');
 
-                // Save data
-                const endTime = new Date();
-                const rowData = {
-                    id: Date.now(),
-                    fileName: currentProcessData.fileName, // Always set!
-                    totalSongs: checkedBoxes.length,
-                    totalDuration: totalDurationSeconds,   // Save actual seconds, format for table
-                    startTime: formatDateTime(currentProcessData.startTime),
-                    endTime: formatDateTime(endTime),
-                    status: 'Saved',
-                    results: currentSongResults,           // Optionally save results for later load
-                    video_url: currentProcessData.video_url // If available
-                };
+                try {
+                    // Send to backend to save in database
+                    const response = await fetch('/save-cuesheet', {
+                        method: 'POST',
+                        headers: {
+                            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json'
+                        },
+                        body: JSON.stringify({
+                            original_job_id: originalJobId,
+                            selected_songs: selectedSongs,
+                            total_songs: selectedSongs.length,
+                            detected_duration: detectedDurationSeconds,
+                            total_duration: totalDuration,  // ✅ Pass the actual total duration
+                            original_filename: currentProcessData.fileName
+                        })
+                    });
 
-                // Save to localStorage as you do now
-                saveToLocalStorage(rowData);
+                    if (!response.ok) {
+                        const errorData = await response.json();
+                        throw new Error(errorData.message || 'Failed to save cuesheet');
+                    }
 
-                // Create and add the new row to the table
-                const newRow = createTableRow(rowData); // Table should format duration with formatDuration
-                resultsTableBody.prepend(newRow);
+                    const result = await response.json();
 
-                // Clear temp data if needed
-                currentProcessData = null;
-                currentSongResults = [];
+                    if (result.success) {
+                        const endTime = new Date();
+                        
+                        // ✅ FIX: Create row data that preserves original filename and disk filename
+                        const rowData = {
+                            id: result.cuesheet_id,
+                            fileName: displayFileName,  // Display name with "(Saved)"
+                            originalFileName: originalFileName,  // ✅ Store original for reference
+                            diskFilename: currentProcessData.diskFilename,  // ✅ Keep disk filename reference
+                            totalSongs: selectedSongs.length,
+                            totalDuration: totalDuration,
+                            detectedDuration: detectedDurationSeconds,
+                            startTime: formatDateTime(currentProcessData.startTime || new Date()),
+                            endTime: formatDateTime(endTime),
+                            status: 'Saved',
+                            results: selectedSongs,
+                            video_url: currentProcessData.video_url,
+                            isSaved: true,
+                            originalJobId: originalJobId,
+                            szfileid: result.file_id  // ✅ Store file ID for loading
+                        };
+
+                        console.log('Creating saved row with data:', rowData);
+
+                        // Save to localStorage
+                        saveToLocalStorage(rowData);
+                        
+                        // Create and add new row to table
+                        const newRow = createTableRow(rowData);
+                        resultsTableBody.prepend(newRow);
+                        
+                        alert('Songs saved successfully!');
+                        
+                        // Clear current selection
+                        currentProcessData = null;
+                        currentSongResults = [];
+                        
+                    } else {
+                        throw new Error(result.message || 'Failed to save');
+                    }
+
+                } catch (error) {
+                    console.error('Error saving songs:', error);
+                    alert('Failed to save songs: ' + error.message);
+                }
             });
 
             function saveToLocalStorage(data) {
@@ -828,26 +1801,45 @@
                 localStorage.setItem('videoProcessingData', JSON.stringify(existingData));
             }
 
+            // Replace your existing deleteRow function in the frontend with this:
+
             function deleteRow(rowElement, id) {
-                rowElement.remove();
-
-                const existingData = JSON.parse(localStorage.getItem('videoProcessingData')) || [];
-                const updatedData = existingData.filter(item => item.id != id); 
-                localStorage.setItem('videoProcessingData', JSON.stringify(updatedData));
-            }
-
-            // Helper function to format seconds into HH:MM:SS
-            function formatDuration(seconds) {
-                return new Date(seconds * 1000).toISOString().substr(11, 8);
-            }
-
-            // Helper function to format a Date object into a readable string
-            function formatDateTime(date) {
-                // Example format: 26-Aug-2025 16:07
-                return date.toLocaleString('en-GB', {
-                    day: '2-digit', month: 'short', year: 'numeric',
-                    hour: '2-digit', minute: '2-digit'
-                }).replace(/,/g, '');
+                if (!confirm('Are you sure you want to delete this record?')) {
+                    return;
+                }
+                
+                // Check if this is a saved cuesheet (ID starts with CS_) or a job (numeric)
+                const isSavedCuesheet = typeof id === 'string' && id.startsWith('CS_');
+                const deleteUrl = isSavedCuesheet ? `/delete-cuesheet/${id}` : `/delete-video/${id}`;
+                
+                // Call the backend delete endpoint
+                fetch(deleteUrl, {
+                    method: 'DELETE',
+                    headers: {
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
+                        'Accept': 'application/json',
+                    }
+                })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success) {
+                        // Remove from DOM
+                        rowElement.remove();
+                        
+                        // Remove from localStorage
+                        const existingData = JSON.parse(localStorage.getItem('videoProcessingData')) || [];
+                        const updatedData = existingData.filter(item => item.id != id);
+                        localStorage.setItem('videoProcessingData', JSON.stringify(updatedData));
+                        
+                        console.log('Record deleted successfully');
+                    } else {
+                        alert('Failed to delete: ' + data.message);
+                    }
+                })
+                .catch(error => {
+                    console.error('Error deleting record:', error);
+                    alert('Error deleting record');
+                });
             }
 
             function formatDuration(totalSeconds) {
@@ -855,15 +1847,11 @@
                     return "00:00:00";
                 }
 
-                // Round down to the nearest whole number
                 const seconds = Math.floor(totalSeconds);
-
-                // Calculate hours, minutes, and remaining seconds
                 const hours = Math.floor(seconds / 3600);
                 const minutes = Math.floor((seconds % 3600) / 60);
                 const remainingSeconds = seconds % 60;
 
-                // Pad each component with a leading zero if it's a single digit
                 const formattedHours = String(hours).padStart(2, '0');
                 const formattedMinutes = String(minutes).padStart(2, '0');
                 const formattedSeconds = String(remainingSeconds).padStart(2, '0');
@@ -871,16 +1859,13 @@
                 return `${formattedHours}:${formattedMinutes}:${formattedSeconds}`;
             }
 
-            // Helper function to format a Date object into a readable string
             function formatDateTime(date) {
-                // Example format: 26-Aug-2025 16:07
                 return date.toLocaleString('en-GB', {
                     day: '2-digit', month: 'short', year: 'numeric',
                     hour: '2-digit', minute: '2-digit'
                 }).replace(/,/g, '');
             }
 
-            // Helper function to validate YouTube URLs
             function isValidYouTubeUrl(url) {
                 const patterns = [
                     /^(https?:\/\/)?(www\.)?(youtube\.com|youtu\.?be)\/.+$/,
@@ -892,68 +1877,227 @@
                 return patterns.some(pattern => pattern.test(url));
             }
 
-            // async function loadDataFromDB(jobId) {
-            //     try {
-            //         const response = await fetch(`/jobs/${jobId}`);
-            //         if (!response.ok) {
-            //             throw new Error('Failed to load data from database.');
-            //         }
-
-            //         const data = await response.json();
-
-            //         // Hide drag area and show video player
-            //         document.getElementById('dragArea').classList.add('hidden');
-            //         document.getElementById('video-container').classList.remove('hidden');
-
-            //         // Check the source and set the video URL
-            //         const videoElement = document.getElementById('main-video');
-            //         videoElement.src = `/stream/${data.filename}`;
-            
-            //         // Display the song results in the right pane
-            //         displaySongResults(data.results ? JSON.parse(data.results) : []);
-
-            //     } catch (error) {
-            //         console.error('Error loading job data:', error);
-            //         alert('Could not load job data. Please try again.');
-            //     }
-            // }
-
             async function loadDataFromDB(jobId) {
-                try {
-                    const response = await fetch(`/jobs/${jobId}`);
-                    if (!response.ok) {
-                        throw new Error('Failed to load data from database.');
-                    }
-
-                    const data = await response.json();
-
-                    // Hide drag area and show video player
-                    document.getElementById('dragArea').classList.add('hidden');
-                    document.getElementById('video-container').classList.remove('hidden');
-                    const videoElement = document.getElementById('main-video');
-
-                    videoElement.src = `/stream/${data.filename}`;
-
-                    currentProcessData = {
-                        fileName: data.filename || 'YouTube Video',
-                        startTime: data.start_time || new Date(), // use actual if available
-                    };
-                    currentSongResults = data.results || [];
-
-                    // Display the song results in the right pane, no JSON.parse needed
-                    displaySongResults(data.results || []);
-
-                } catch (error) {
-                    console.error('Error loading job data:', error);
-                    // Use a custom modal or message box instead of alert()
-                    const messageBox = document.createElement('div');
-                    messageBox.className = 'fixed top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 bg-red-600 text-white p-4 rounded-lg shadow-lg z-50';
-                    messageBox.textContent = 'Could not load job data. Please try again.';
-                    document.body.appendChild(messageBox);
-                    setTimeout(() => messageBox.remove(), 3000);
+            try {
+                console.log('Loading data for job ID:', jobId);
+                
+                // Get DOM elements
+                const videoContainer = document.getElementById('video-container');
+                const loadingOverlay = document.getElementById('videoLoadingOverlay');
+                const dragArea = document.getElementById('dragArea');
+                const videoElement = document.getElementById('main-video');
+                
+                // Verify elements exist
+                if (!videoContainer || !loadingOverlay || !dragArea || !videoElement) {
+                    console.error('Required DOM elements not found');
+                    return;
                 }
-            }
+                
+                // Reset video element
+                videoElement.pause();
+                videoElement.removeAttribute('src');
+                videoElement.load();
+                
+                // Remove ALL event listeners by cloning
+                const newVideoElement = videoElement.cloneNode(true);
+                videoElement.parentNode.replaceChild(newVideoElement, videoElement);
+                const videoElementFresh = document.getElementById('main-video');
+                
+                // Show video container and loading overlay
+                dragArea.classList.add('hidden');
+                videoContainer.classList.remove('hidden');
+                // Adjust song results max height to match ~2/3 of video box
+                adjustSongResultsHeight();
+                loadingOverlay.classList.remove('hidden');
+                loadingOverlay.style.display = 'flex';
+                loadingOverlay.style.opacity = '1';
+                loadingOverlay.style.visibility = 'visible';
+                
+                console.log('Loading overlay should now be visible');
+                
+                // Check if saved cuesheet
+                const localData = JSON.parse(localStorage.getItem('videoProcessingData')) || [];
+                const savedRecord = localData.find(item => item.id == jobId && item.isSaved);
+                
+                let response;
+                let data;
+                
+                if (savedRecord && savedRecord.isSaved) {
+                    console.log('Loading saved cuesheet from:', `/load-cuesheet/${jobId}`);
+                    console.log('Saved record from localStorage:', savedRecord);
+                    response = await fetch(`/load-cuesheet/${jobId}`);
+                } else {
+                    console.log('Loading job from:', `/jobs/${jobId}`);
+                    response = await fetch(`/jobs/${jobId}`);
+                }
+                
+                if (!response.ok) {
+                    throw new Error('Failed to load data from database.');
+                }
 
+                data = await response.json();
+                console.log('Loaded data from API: ', data);
+                
+                // ✅ Check if video exists on server
+                if (data.video_exists === false) {
+                    console.error('WARNING: Video file does not exist on server!');
+                    console.error('Expected path would be: storage/app/private/public/videos/' + (data.disk_filename || data.filename));
+                }
+                
+                // Function to hide loading overlay
+                const hideLoadingOverlay = () => {
+                    console.log('Hiding loading overlay');
+                    loadingOverlay.classList.add('hidden');
+                    loadingOverlay.style.display = 'none';
+                    loadingOverlay.style.opacity = '0';
+                    loadingOverlay.style.visibility = 'hidden';
+                    loadingOverlay.style.pointerEvents = 'none';
+                };
+                
+                // ✅ FIX: For saved records, try localStorage first, then API response
+                let diskFilename;
+                if (savedRecord && savedRecord.diskFilename) {
+                    diskFilename = savedRecord.diskFilename;
+                    console.log('Using disk filename from localStorage:', diskFilename);
+                } else {
+                    diskFilename = data.disk_filename || data.filename;
+                    console.log('Using disk filename from API:', diskFilename);
+                }
+                
+                const videoSrc = `/stream/${diskFilename}`;
+                console.log('Final video src:', videoSrc);
+                
+                // Create a race between video loading and timeout
+                const loadVideo = new Promise((resolve, reject) => {
+                    let hasResolved = false;
+                    
+                    const handleSuccess = () => {
+                        if (!hasResolved) {
+                            hasResolved = true;
+                            console.log('Video loaded successfully');
+                            cleanup();
+                            resolve();
+                        }
+                    };
+                    
+                    const handleError = (e) => {
+                        if (!hasResolved) {
+                            hasResolved = true;
+                            console.error('Video loading error details:', {
+                                error: e,
+                                videoSrc: videoElementFresh.src,
+                                networkState: videoElementFresh.networkState,
+                                readyState: videoElementFresh.readyState,
+                                errorCode: videoElementFresh.error ? videoElementFresh.error.code : 'none',
+                                errorMessage: videoElementFresh.error ? videoElementFresh.error.message : 'none'
+                            });
+                            cleanup();
+                            reject(new Error('Video failed to load: ' + (videoElementFresh.error ? videoElementFresh.error.message : 'Unknown error')));
+                        }
+                    };
+                    
+                    const cleanup = () => {
+                        videoElementFresh.removeEventListener('loadeddata', handleSuccess);
+                        videoElementFresh.removeEventListener('canplay', handleSuccess);
+                        videoElementFresh.removeEventListener('error', handleError);
+                    };
+                    
+                    // Attach event listeners
+                    videoElementFresh.addEventListener('loadeddata', handleSuccess, { once: true });
+                    videoElementFresh.addEventListener('canplay', handleSuccess, { once: true });
+                    videoElementFresh.addEventListener('error', handleError, { once: true });
+                    
+                    // Set source and load
+                    videoElementFresh.src = videoSrc;
+                    videoElementFresh.load();
+                });
+                
+                // Create timeout promise (5 seconds)
+                const timeout = new Promise((resolve) => {
+                    setTimeout(() => {
+                        console.log('Video loading timeout - proceeding anyway');
+                        resolve();
+                    }, 5000);
+                });
+                
+                // Wait for whichever completes first
+                try {
+                    await Promise.race([loadVideo, timeout]);
+                } catch (error) {
+                    console.error('Video load error (continuing anyway):', error);
+                } finally {
+                    // ALWAYS hide overlay
+                    hideLoadingOverlay();
+                }
+
+                // ✅ FIX: Set current process data with correct values
+                // Priority: total_duration > duration > 0
+                const totalDuration = data.total_duration || data.duration || 0;
+                
+                currentProcessData = {
+                    id: jobId,
+                    jobId: jobId,
+                    fileName: data.original_filename || data.filename || 'Video',
+                    diskFilename: diskFilename,           // Disk filename for operations
+                    startTime: data.start_time || new Date(),
+                    totalDuration: totalDuration,         // ✅ Store actual duration
+                    video_url: data.video_url
+                };
+                
+                console.log('Set currentProcessData: ', {
+                    ...currentProcessData,
+                    totalDuration: totalDuration + ' seconds (' + formatDuration(totalDuration) + ')'
+                });
+                
+                // Convert results to array if it's an object with numeric keys
+                let results = data.results;
+                if (results && typeof results === 'object') {
+                    // Remove progress key if it exists
+                    if (results.progress) {
+                        delete results.progress;
+                    }
+                    
+                    // Convert object to array if needed
+                    if (!Array.isArray(results)) {
+                        results = Object.values(results).filter(item => item && typeof item === 'object' && item.song);
+                    }
+                }
+
+                currentSongResults = results || [];
+                console.log('Set currentSongResults:', currentSongResults.length, 'songs');
+
+                displaySongResults(currentSongResults);
+
+                // Ensure song-results area is sized appropriately after rendering
+                adjustSongResultsHeight();
+
+                // If this is a saved cuesheet, hide the Save All button (can't re-save)
+                if (typeof saveAllBtn !== 'undefined' && saveAllBtn) {
+                    if (savedRecord && savedRecord.isSaved) {
+                        saveAllBtn.style.display = 'none';
+                    } else {
+                        saveAllBtn.style.display = '';
+                    }
+                }
+
+            } catch (error) {
+                console.error('Error loading job data:', error);
+                
+                // Make absolutely sure overlay is hidden on error
+                const loadingOverlay = document.getElementById('videoLoadingOverlay');
+                if (loadingOverlay) {
+                    loadingOverlay.classList.add('hidden');
+                    loadingOverlay.style.display = 'none';
+                }
+                
+                // Show error message
+                const messageBox = document.createElement('div');
+                messageBox.className = 'fixed top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 bg-red-600 text-white p-4 rounded-lg shadow-lg z-50';
+                messageBox.textContent = 'Could not load job data. Please try again. Error: ' + error.message;
+                document.body.appendChild(messageBox);
+                setTimeout(() => messageBox.remove(), 3000);
+            }
+        }
 
             function getYouTubeVideoId(url) {
                 const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|\&v=)([^#\&\?]*).*/;
@@ -965,6 +2109,8 @@
             }
 
         });
+
+        
     </script>
 
 </body>

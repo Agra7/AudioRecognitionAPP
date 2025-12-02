@@ -2,6 +2,8 @@
 
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\VideoController;
+use App\Http\Controllers\SongController;
+
 
 /*
 |--------------------------------------------------------------------------
@@ -21,6 +23,10 @@ Route::get('/', function () {
     return view('dashboard');
 })->name('dashboard');
 
+Route::get('/songs/upload', [SongController::class, 'showUploadForm'])->name('songs.upload');
+Route::post('/songs/upload', [SongController::class, 'uploadSong'])->name('songs.store');
+Route::get('/songs', [SongController::class, 'index'])->name('songs.index');
+
 // == VIDEO PROCESSING ROUTES ==
 
 // 1. Handles the AJAX file upload from the dashboard
@@ -34,7 +40,11 @@ Route::get('/stream/{filename}', [VideoController::class, 'streamVideo'])->name(
 
 // 4. Handles the AJAX request for conversion and Flask API call
 
+// NEW: Save cuesheet with selected songs
+Route::post('/save-cuesheet', [VideoController::class, 'saveCuesheet'])->name('cuesheet.save');
 
+// NEW: Load saved cuesheet
+Route::get('/load-cuesheet/{cuesheetId}', [VideoController::class, 'loadCuesheet'])->name('cuesheet.load');
 
 // add on
 Route::post('/process-video', [VideoController::class, 'processVideo'])->name('video.process');
@@ -46,3 +56,12 @@ Route::get('/job-status/{cueSheet}', [VideoController::class, 'checkStatus']);
 Route::get('/jobs/{jobId}', [VideoController::class, 'show']);
 Route::post('/finalize-job/{jobId}', [VideoController::class, 'finalizeJob']);
 Route::get('/cuesheet-item/{szcuesheetid}/{shitem}', [VideoController::class, 'showDetail']);
+
+Route::post('/cancel-job/{jobId}', [VideoController::class, 'cancelJob'])->name('video.cancel');
+
+Route::post('/update-progress/{jobId}', [VideoController::class, 'updateProgress']);
+
+Route::get('/get-progress/{jobId}', [VideoController::class, 'getProgress']);
+
+Route::delete('/delete-video/{jobId}', [VideoController::class, 'deleteVideo'])->name('video.delete');
+Route::delete('/delete-cuesheet/{cuesheetId}', [VideoController::class, 'deleteCuesheet'])->name('cuesheet.delete');

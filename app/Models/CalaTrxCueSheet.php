@@ -16,12 +16,20 @@ class CalaTrxCueSheet extends Model
         'szcuesheetid',
         'szfileid',
         'dectotalsongs',
-        'dtmtotalduration',
+        'dtmtotalduration',  // Now numeric (seconds)
         'bactive',
         'szcreatedby',
         'szupdateby',
         'dtmcreated',
         'dtmupdated'
+    ];
+
+    protected $casts = [
+        'bactive' => 'boolean',
+        'dectotalsongs' => 'decimal:0',
+        'dtmtotalduration' => 'float',  // ✅ Changed from 'date' to 'float'
+        'dtmcreated' => 'date',
+        'dtmupdated' => 'date'
     ];
 
     public function file(){

@@ -17,10 +17,18 @@ class VideoProcessingJob extends Model
         'url',
         'status',
         'job_id',
-        'results'
+        'results',
+        'szfileid',
+        'original_filename' 
     ];
 
     protected $casts = [
         'results' => 'json'
     ];
+
+    // Add relationship to CalaTrxFile
+    public function file()
+    {
+        return $this->belongsTo(CalaTrxFile::class, 'szfileid', 'szfileid');
+    }
 }

@@ -15,15 +15,10 @@ use Supabase\CreateClient;
 use App\Models\CalaTrxFile;
 use App\Models\CalaTrxCueSheet;
 use App\Models\CalaTrxCueSheetItem;
+use Illuminate\Support\Facades\Cache;
 
 class VideoController extends Controller
 {
-    /**
-     * ✅ Handles the entire single-page video processing workflow.
-     * Receives an uploaded video, converts it to MP3, gets song recognition results,
-     * and returns all necessary data as a single JSON response.
-     */
-
     public function processVideo(Request $request)
     {
         $request->validate([
@@ -32,25 +27,39 @@ class VideoController extends Controller
 
         try {
             $videoFile = $request->file('video');
-            $videoFilename = $videoFile->hashName();
-            $videoFile->storeAs('/public/videos', $videoFilename);
+            
+            // Get original filename and extension
+            $originalFilename = $videoFile->getClientOriginalName();
+            $extension = $videoFile->getClientOriginalExtension();
+            
+            // Generate unique file ID - this becomes the DISK filename
+            $fileId = 'TRXF_' . uniqid();
+            $diskFilename = $fileId . '.' . $extension;
+            
+            // Store with unique ID on disk
+            $videoFile->storeAs('/public/videos', $diskFilename);
 
-            // Create a job record in database
+            // Create job record - NOW STORE ORIGINAL FILENAME IN COLUMN
             $jobRecord = VideoProcessingJob::create([
-                'filename' => $videoFilename,
+                'filename' => $diskFilename,  // TRXF_xxx.mp4 (for disk operations)
+                'original_filename' => $originalFilename,  // ✅ STORE IN DEDICATED COLUMN
                 'source' => 'upload',
                 'status' => 'queued',
                 'job_id' => null,
+                'szfileid' => null,
+                'results' => null  // No need to store in JSON anymore
             ]);
 
-            // Dispatch the job to the queue
-            $job = new ProcessVideoJob($jobRecord->id, $videoFilename, 'upload');
-            dispatch($job); // Just dispatch the job, don't try to get a return value
+            // Dispatch the job
+            $job = new ProcessVideoJob($jobRecord->id, $diskFilename, 'upload');
+            dispatch($job);
 
             return response()->json([
                 'success' => true,
                 'message' => 'Video queued for processing',
-                'job_id' => $jobRecord->id 
+                'job_id' => $jobRecord->id,
+                'file_id' => $fileId,
+                'original_filename' => $originalFilename
             ]);
 
         } catch (Exception $e) {
@@ -71,29 +80,35 @@ class VideoController extends Controller
                 throw new \Exception("Invalid YouTube URL");
             }
 
-            // Generate a unique filename for the future download
-            $filename = 'youtube_' . uniqid() . '.mp4';
+            $fileId = 'TRXF_' . uniqid();
+            
+            preg_match('/(?:youtube\.com\/watch\?v=|youtu\.be\/)([^&\?]+)/', $url, $matches);
+            $videoId = $matches[1] ?? uniqid();
+            
+            $extension = 'mp4';
+            $diskFilename = $fileId . '.' . $extension;
+            $originalFilename = 'YouTube_' . $videoId . '.' . $extension;
 
-            // Create a job record in database
             $jobRecord = VideoProcessingJob::create([
-                'filename' => $filename,
+                'filename' => $diskFilename,  // TRXF_xxx.mp4 (for disk operations)
+                'original_filename' => $originalFilename,  // ✅ STORE IN DEDICATED COLUMN
                 'source' => 'youtube',
                 'url' => $url,
                 'status' => 'queued',
-                'job_id' => null, // The job_id will remain null
+                'job_id' => null,
+                'szfileid' => null,
+                'results' => null
             ]);
 
-            // Dispatch the job to the queue without getting a return value
-            $job = new ProcessVideoJob($jobRecord->id, $filename, 'youtube', $url);
+            $job = new ProcessVideoJob($jobRecord->id, $diskFilename, 'youtube', $url);
             dispatch($job);
-
-            // Don't update the job record with the job ID
-            // $jobRecord->update(['job_id' => $jobId]);
 
             return response()->json([
                 'success' => true,
                 'message' => 'YouTube video queued for processing',
-                'job_id' => $jobRecord->id // Return your custom database ID
+                'job_id' => $jobRecord->id,
+                'file_id' => $fileId,
+                'original_filename' => $originalFilename
             ]);
 
         } catch (\Exception $e) {
@@ -105,42 +120,57 @@ class VideoController extends Controller
         }
     }
 
-    // Add a method to check job status
     public function checkStatus($jobId)
     {
         try {
-            \Log::info('Checking status for job id: ' . $jobId);
-            $job = VideoProcessingJob::findOrFail($jobId);
+            Log::info('Checking status for job id: ' . $jobId);
+            
+            $job = VideoProcessingJob::find($jobId);
+            
+            if (!$job) {
+                Log::warning("Job {$jobId} not found in database");
+                return response()->json([
+                    'status' => 'not_found',
+                    'message' => 'Job not found in database'
+                ], 404);
+            }
+            
             $duration = null;
+            $originalFilename = $job->original_filename ?? $job->filename;
 
             if ($job->status === 'completed') {
+                // filename IS the disk filename
                 $videoPath = storage_path('app/private/public/videos/' . $job->filename);
-                \Log::info('Checking for file at path: ' . $videoPath);
+                Log::info('Checking for file at path: ' . $videoPath);
 
                 if (file_exists($videoPath)) {
-                    if (file_exists($videoPath)) {
-                        $getID3 = new getID3;
-                        $fileInfo = $getID3->analyze($videoPath);
-                        $duration = $fileInfo['playtime_seconds'] ?? 0;
-                    }
+                    $getID3 = new getID3;
+                    $fileInfo = $getID3->analyze($videoPath);
+                    $duration = $fileInfo['playtime_seconds'] ?? 0;
                 } else {
-                    \Log::warning('File not found at path: ' . $videoPath);
+                    Log::warning('File not found at path: ' . $videoPath);
                 }
             }
+            
             return response()->json([
                 'status' => $job->status,
                 'duration' => $duration,
+                'total_duration' => $duration,  // ✅ Add total_duration for consistency
                 'results' => $job->results,
                 'video_url' => $job->status === 'completed' ?
-                    route('video.stream', ['filename' => $job->filename]) : null
+                    route('video.stream', ['filename' => $job->filename]) : null,
+                'original_filename' => $originalFilename,  // ✅ Include original filename
+                'filename' => $job->filename  // ✅ Include disk filename
             ]);
         } catch (Exception $e) {
-            return response()->json(['error' => 'Job not found'], 404);
+            Log::error("Error checking job status {$jobId}: " . $e->getMessage());
+            return response()->json([
+                'status' => 'error',
+                'message' => $e->getMessage()
+            ], 500);
         }
     }
 
-
-    // Helper method to validate YouTube URLs
     private function isValidYouTubeUrl($url)
     {
         $patterns = [
@@ -186,20 +216,74 @@ class VideoController extends Controller
      */
     public function streamVideo($filename)
     {
-        $path = 'public/videos/' . $filename;
+        $path = storage_path('app/private/public/videos/' . $filename);
 
-        if (!Storage::exists($path)) {
+        if (!file_exists($path)) {
             abort(404, 'Video file not found.');
         }
 
-        $stream = Storage::readStream($path);
+        $filesize = filesize($path);
+        $length = $filesize;
+        $start = 0;
+        $end = $filesize - 1;
 
-        return response()->stream(function () use ($stream) {
-            fpassthru($stream);
-        }, 200, [
-            'Content-Type' => Storage::mimeType($path),
-            'Content-Length' => Storage::size($path),
+        if (isset($_SERVER['HTTP_RANGE'])) {
+            $c_start = $start;
+            $c_end = $end;
+
+            list(, $range) = explode('=', $_SERVER['HTTP_RANGE'], 2);
+            if (strpos($range, ',') !== false) {
+                return response('Requested Range Not Satisfiable', 416)
+                    ->header('Content-Range', "bytes $start-$end/$filesize");
+            }
+
+            if ($range == '-') {
+                $c_start = $filesize - (int)substr($range, 1);
+            } else {
+                $range = explode('-', $range);
+                $c_start = (int)$range[0];
+                $c_end = (isset($range[1]) && is_numeric($range[1])) ? (int)$range[1] : $c_end;
+            }
+
+            $c_end = ($c_end > $end) ? $end : $c_end;
+            if ($c_start > $c_end || $c_start > $filesize - 1 || $c_end >= $filesize) {
+                return response('Requested Range Not Satisfiable', 416)
+                    ->header('Content-Range', "bytes $start-$end/$filesize");
+            }
+
+            $start = $c_start;
+            $end = $c_end;
+            $length = $end - $start + 1;
+
+            $status = 206;
+        } else {
+            $status = 200;
+        }
+
+        return response()->stream(function () use ($path, $start, $end) {
+            $stream = fopen($path, 'rb');
+            
+            if ($start > 0) {
+                fseek($stream, $start);
+            }
+
+            $buffer = 1024 * 8;
+            $bytesRemaining = $end - $start + 1;
+
+            while (!feof($stream) && $bytesRemaining > 0) {
+                $bytesToRead = min($buffer, $bytesRemaining);
+                echo fread($stream, $bytesToRead);
+                flush();
+                $bytesRemaining -= $bytesToRead;
+            }
+
+            fclose($stream);
+        }, $status, [
+            'Content-Type' => 'video/mp4',
+            'Content-Length' => $length,
+            'Content-Range' => "bytes $start-$end/$filesize",
             'Accept-Ranges' => 'bytes',
+            'Cache-Control' => 'no-cache, must-revalidate',
         ]);
     }
 
@@ -243,9 +327,9 @@ class VideoController extends Controller
             $mp3Filename
         )->post($flaskUrl, [
                     'mode' => 'multiple',
-                    'segment_duration' => 15,
-                    'min_confidence' => 10,
-                    'overlap' => 5
+                    'segment_duration' => 20,
+                    'min_confidence' => 100,
+                    'overlap' => 3
                 ]);
 
         if ($response->failed()) {
@@ -264,9 +348,33 @@ class VideoController extends Controller
             return response()->json(['message' => 'Job not found'], 404);
         }
 
-        return response()->json($job);
+        // ✅ FIX: Calculate duration for completed jobs
+        $duration = null;
+        if ($job->status === 'completed' && $job->filename) {
+            $videoPath = storage_path('app/private/public/videos/' . $job->filename);
+            if (file_exists($videoPath)) {
+                try {
+                    $getID3 = new \getID3;
+                    $fileInfo = $getID3->analyze($videoPath);
+                    $duration = $fileInfo['playtime_seconds'] ?? 0;
+                } catch (\Exception $e) {
+                    Log::warning("Failed to get duration for job {$id}: " . $e->getMessage());
+                }
+            }
+        }
+
+        // Convert job to array and add duration fields
+        $jobData = $job->toArray();
+        $jobData['duration'] = $duration;
+        $jobData['total_duration'] = $duration;
+
+        return response()->json($jobData);
     }
 
+    /**
+     * FINALIZE JOB - Creates file and cuesheet records (NOT items)
+     * This runs automatically when processing completes
+     */
     public function finalizeJob($jobId)
     {
         try {
@@ -277,6 +385,7 @@ class VideoController extends Controller
             }
 
             $videoPath = storage_path('app/private/public/videos/' . $job->filename);
+            
             if (!file_exists($videoPath)) {
                 throw new \Exception("Video file not found for finalization: " . $videoPath);
             }
@@ -284,161 +393,287 @@ class VideoController extends Controller
             $getID3 = new \getID3;
             $fileInfo = $getID3->analyze($videoPath);
 
-            // Get metadata for the cala_trx_file table
-            $fileId = 'TRXF_' . uniqid();
+            // Extract file ID from filename (TRXF_xxx)
+            $fileId = pathinfo($job->filename, PATHINFO_FILENAME);
+            
             $fileDuration = $fileInfo['playtime_seconds'] ?? 0;
             $fileSizeInMb = round(($fileInfo['filesize'] ?? filesize($videoPath)) / 1048576, 2);
             $fileFormat = $fileInfo['fileformat'] ?? pathinfo($videoPath, PATHINFO_EXTENSION);
             $fileUrl = route('video.stream', ['filename' => $job->filename]);
 
-            // Create the file record (this should automatically sync to Supabase if your model is configured)
-            $trxFile = CalaTrxFile::create([
-                'szfileid' => $fileId,
-                'szfilename' => $job->filename,
-                'szurl' => $fileUrl,
-                'szformat' => $fileFormat,
-                'dtmduration' => now(), // Using timestamp instead of duration calculation
-                'decsizemb' => $fileSizeInMb,
-                'szdescription' => 'File processed from job: ' . $jobId,
-                'szstatus' => 'completed',
-                'bactive' => true,
-                'szcreatedby' => 'system',
-                'szupdatedby' => 'system',
-                'dtmcreated' => now(),
-                'dtmupdated' => now(),
-            ]);
+            // Get original filename from column
+            $originalFilename = $job->original_filename ?? $job->filename;
 
-            // Parse the job results to get song recognition data
-            $results = $job->results;
-
-            // Handle different result formats
-            if (is_string($results)) {
-                $results = json_decode($results, true);
-            } elseif (is_null($results)) {
-                $results = [];
+            // Check if file record exists
+            $existingFile = CalaTrxFile::where('szfileid', $fileId)->first();
+            
+            if ($existingFile) {
+                Log::info("File record already exists for szfileid: {$fileId}");
+                $trxFile = $existingFile;
+            } else {
+                // ✅ FIX: Store duration as numeric (seconds), not date
+                $trxFile = CalaTrxFile::create([
+                    'szfileid' => $fileId,
+                    'szfilename' => $originalFilename,
+                    'szurl' => $fileUrl,
+                    'szformat' => $fileFormat,
+                    'dtmduration' => now()->format('Y-m-d'),        // This stays as date (metadata)
+                    'decsizemb' => $fileSizeInMb,
+                    'szdescription' => 'File processed from job: ' . $jobId,
+                    'dtmtotalduration' => $fileDuration,            // ✅ Store as numeric seconds
+                    'szstatus' => 'completed',
+                    'bactive' => \DB::raw('TRUE'),
+                    'szcreatedby' => 'system',
+                    'szupdateby' => 'system',
+                    'dtmcreated' => now()->format('Y-m-d'),
+                    'dtmupdated' => now()->format('Y-m-d'),
+                ]);
             }
 
-            $recognizedSongs = $results['results'] ?? $results ?? [];
+            // Update job with szfileid
+            if (!$job->szfileid) {
+                $job->update(['szfileid' => $fileId]);
+                Log::info("Updated job {$jobId} with szfileid: {$fileId}");
+            }
 
-            // Get metadata for the cue sheet
-            $cueSheetId = 'CS_' . uniqid();
+            // Parse results and extract songs
+            $resultsData = is_string($job->results) ? json_decode($job->results, true) : ($job->results ?? []);
+            
+            if (is_null($resultsData)) {
+                $resultsData = [];
+            }
+
+            // Remove progress key
+            if (isset($resultsData['progress'])) {
+                unset($resultsData['progress']);
+            }
+
+            // Extract songs
+            $recognizedSongs = $resultsData['results'] ?? $resultsData ?? [];
+            
+            if (is_array($recognizedSongs)) {
+                $recognizedSongs = array_filter($recognizedSongs, function($item) {
+                    return is_array($item) && isset($item['song']);
+                });
+                $recognizedSongs = array_values($recognizedSongs);
+            }
+            
             $totalSongs = count($recognizedSongs);
+            Log::info("Total songs recognized: {$totalSongs}");
 
-            // Create the cue sheet record
+            // Check if cuesheet exists
+            $existingCueSheet = CalaTrxCueSheet::where('szfileid', $fileId)->first();
+            
+            if ($existingCueSheet) {
+                Log::info("Cuesheet already exists for file: {$fileId}");
+                return response()->json([
+                    'success' => true,
+                    'message' => 'File and cue sheet already finalized.',
+                    'data' => [
+                        'file' => $trxFile,
+                        'cue_sheet' => $existingCueSheet,
+                        'total_songs_recognized' => $totalSongs
+                    ]
+                ]);
+            }
+
+            // Create cuesheet record
+            $cueSheetId = 'CS_' . uniqid();
+
+            // ✅ FIX: Store duration as numeric (seconds), not date
             $trxCueSheet = CalaTrxCueSheet::create([
                 'szcuesheetid' => $cueSheetId,
                 'szfileid' => $trxFile->szfileid,
                 'dectotalsongs' => $totalSongs,
-                'dtmtotalduration' => now(), // Using timestamp instead of duration calculation
-                'bactive' => true,
+                'dtmtotalduration' => $fileDuration,  // ✅ Store as numeric seconds
+                'bactive' => \DB::raw('TRUE'),
                 'szcreatedby' => 'system',
-                'szupdatedby' => 'system',
-                'dtmcreated' => now(),
-                'dtmupdated' => now(),
+                'szupdateby' => 'system',
+                'dtmcreated' => now()->format('Y-m-d'),
+                'dtmupdated' => now()->format('Y-m-d'),
             ]);
 
-            // Create cue sheet items from real recognition results
-            $createdItems = [];
-            foreach ($recognizedSongs as $index => $song) {
-                // Extract song information from the recognition results
-                $songTitle = $song['song'] ?? 'Unknown Title';
+            return response()->json([
+                'success' => true,
+                'message' => 'File and cue sheet records created. Use Save All to save songs.',
+                'data' => [
+                    'file' => $trxFile,
+                    'cue_sheet' => $trxCueSheet,
+                    'total_songs_recognized' => $totalSongs
+                ]
+            ]);
 
-                // Parse artist and title from the song field (format: "artist - title")
+        } catch (\Exception $e) {
+            Log::error("Failed to finalize job {$jobId}: " . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
+            return response()->json(['error' => 'Failed to finalize: ' . $e->getMessage()], 500);
+        }
+    }
+
+    public function saveCuesheet(Request $request)
+    {
+        try {
+            Log::info('Save Cuesheet Request:', $request->all());
+
+            $validated = $request->validate([
+                'original_job_id' => 'required',
+                'selected_songs' => 'required|array',
+                'total_songs' => 'required|integer',
+                'detected_duration' => 'required|numeric',
+                'total_duration' => 'required|numeric',
+            ]);
+
+            // Get the original job
+            $originalJob = VideoProcessingJob::find($validated['original_job_id']);
+            
+            if (!$originalJob || !$originalJob->szfileid) {
+                Log::error('Original job or szfileid not found: ' . $validated['original_job_id']);
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Original job not found or not finalized'
+                ], 404);
+            }
+
+            $fileId = $originalJob->szfileid;
+            
+            // Get the file record
+            $trxFile = CalaTrxFile::where('szfileid', $fileId)->first();
+            
+            if (!$trxFile) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'File record not found'
+                ], 404);
+            }
+
+            // ✅ FIX: Get original filename from the job record (not the file record)
+            // This is the user-friendly display name like "my_video.mp4"
+            $originalFilename = $originalJob->original_filename ?? $originalJob->filename;
+            
+            Log::info("Original filename from job: {$originalFilename}");
+            
+            // Add "(Saved)" before the extension for display purposes
+            $filenameParts = pathinfo($originalFilename);
+            $savedFilename = $filenameParts['filename'] . ' (Saved)';
+            if (isset($filenameParts['extension'])) {
+                $savedFilename .= '.' . $filenameParts['extension'];
+            }
+            
+            Log::info("Saved display filename: {$savedFilename}");
+
+            // Get the cuesheet record
+            $trxCueSheet = CalaTrxCueSheet::where('szfileid', $fileId)->first();
+            
+            if (!$trxCueSheet) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Cuesheet record not found. Job may not be finalized.'
+                ], 404);
+            }
+
+            Log::info("Found cuesheet: {$trxCueSheet->szcuesheetid}");
+
+            // Delete existing items for this cuesheet
+            CalaTrxCueSheetItem::where('szcuesheetid', $trxCueSheet->szcuesheetid)->delete();
+
+            // Create cuesheet items for selected songs
+            $createdItems = [];
+            
+            foreach ($validated['selected_songs'] as $index => $song) {
+                Log::info('Processing song ' . ($index + 1) . ': ' . json_encode($song));
+                
+                $songTitle = $song['song'] ?? 'Unknown Title';
                 $songParts = explode(' - ', $songTitle, 2);
                 $artistName = count($songParts) > 1 ? trim($songParts[0]) : 'Unknown Artist';
                 $actualTitle = count($songParts) > 1 ? trim($songParts[1]) : $songTitle;
 
-                // Parse position (format: "0:00 - 3:55")
-                $position = $song['position'] ?? '0:00 - 0:15';
+                // ✅ FIX: Parse position correctly
+                $position = $song['position'] ?? '0:00 - 0:00';
                 $positionParts = explode(' - ', $position);
                 $startTimeStr = trim($positionParts[0] ?? '0:00');
-                $endTimeStr = trim($positionParts[1] ?? '0:15');
+                $endTimeStr = trim($positionParts[1] ?? '0:00');
 
                 // Convert time strings to seconds
-                $startTime = $this->timeStringToSeconds($startTimeStr);
-                $endTime = $this->timeStringToSeconds($endTimeStr);
+                $startSeconds = $this->timeStringToSeconds($startTimeStr);
+                $endSeconds = $this->timeStringToSeconds($endTimeStr);
+                $durationSeconds = $endSeconds - $startSeconds;
 
                 $confidence = $song['confidence'] ?? 0;
 
-                // Generate IDs
                 $songId = $this->generateOrLookupSongId($actualTitle, $artistName);
                 $artistId = $this->generateOrLookupArtistId($artistName);
                 $composerId = $this->generateOrLookupComposerId($artistName);
 
                 try {
+                    // ✅ FIX: Store times as seconds (numeric), not dates
                     $trxCueSheetItem = CalaTrxCueSheetItem::create([
                         'szcuesheetid' => $trxCueSheet->szcuesheetid,
                         'szfileid' => $trxFile->szfileid,
                         'shitem' => $index + 1,
-                        'szswc' => $song['swc'] ?? ('SWC_' . uniqid()),
+                        'sziswc' => $song['iswc'] ?? ('ISWC_' . uniqid()),
                         'szisrc' => $song['isrc'] ?? ('ISRC_' . uniqid()),
-                        'songid' => $songId,
+                        'szsongid' => $songId,
                         'szsongtitle' => $actualTitle,
                         'szcomposerid' => $composerId,
                         'szcomposername' => $artistName,
                         'szartistid' => $artistId,
                         'szartistname' => $artistName,
-                        'dtmstarttime' => now(), // Using timestamp
-                        'dtmendtime' => now(), // Using timestamp
-                        'dtmduration' => now(), // Using timestamp
+                        'dtmstarttime' => $startSeconds,  // ✅ Store as numeric seconds
+                        'dtmendtime' => $endSeconds,      // ✅ Store as numeric seconds
+                        'dtmduration' => $durationSeconds, // ✅ Store as numeric seconds
+                        'decconfidence' => $confidence,
                         'rn_songsong_id' => $confidence,
-                        'bactive' => true,
-                        'szcreatedby' => 'system',
-                        'szupdatedby' => 'system',
-                        'dtmcreated' => now(),
-                        'dtmupdated' => now(),
                     ]);
 
                     $createdItems[] = $trxCueSheetItem;
+                    Log::info('Cuesheet item created: ' . $actualTitle . " ({$startTimeStr} - {$endTimeStr})");
                 } catch (\Exception $itemException) {
-                    Log::warning("Failed to create cue sheet item for song: " . $actualTitle . " - " . $itemException->getMessage());
-                    continue;
+                    Log::error("Failed to create item: " . $actualTitle . " - " . $itemException->getMessage());
+                    throw $itemException;
                 }
             }
 
-            // If no songs were recognized or all failed, create a placeholder item
-            if (empty($createdItems)) {
-                $trxCueSheetItem = CalaTrxCueSheetItem::create([
-                    'szcuesheetid' => $trxCueSheet->szcuesheetid,
-                    'szfileid' => $trxFile->szfileid,
-                    'shitem' => 1,
-                    'szswc' => 'SWC_NO_RECOGNITION',
-                    'szisrc' => 'ISRC_NO_RECOGNITION',
-                    'songid' => 'SONG_NO_RECOGNITION',
-                    'szsongtitle' => 'No Songs Recognized',
-                    'szcomposerid' => 'COMP_NO_RECOGNITION',
-                    'szcomposername' => 'Unknown',
-                    'szartistid' => 'ART_NO_RECOGNITION',
-                    'szartistname' => 'Unknown',
-                    'dtmstarttime' => now(),
-                    'dtmendtime' => now(),
-                    'dtmduration' => now(),
-                    'rn_songsong_id' => 0,
-                    'bactive' => true,
-                    'szcreatedby' => 'system',
-                    'szupdatedby' => 'system',
-                    'dtmcreated' => now(),
-                    'dtmupdated' => now(),
-                ]);
+            // ✅ FIX: Update file with correct total duration
+            $trxFile->update([
+                'szfilename' => $savedFilename,
+                'szstatus' => 'Saved',
+                'dtmtotalduration' => $validated['total_duration'], // ✅ Store total duration
+                'dectotalsongs' => count($createdItems),
+                'szupdateby' => 'system',
+                'dtmupdated' => now()->format('Y-m-d')
+            ]);
 
-                $createdItems[] = $trxCueSheetItem;
-            }
+            // Update cuesheet with accurate counts
+            $trxCueSheet->update([
+                'dectotalsongs' => count($createdItems),
+                'dtmtotalduration' => $validated['total_duration'], // ✅ Store total duration
+                'szupdateby' => 'system',
+                'dtmupdated' => now()->format('Y-m-d')
+            ]);
+
+            Log::info('Save complete. Items created: ' . count($createdItems));
 
             return response()->json([
                 'success' => true,
-                'message' => 'File and cue sheet records finalized successfully.',
-                'data' => [
-                    'file' => $trxFile,
-                    'cue_sheet' => $trxCueSheet,
-                    'items' => $createdItems,
-                    'total_songs_recognized' => count($recognizedSongs),
-                    'total_items_created' => count($createdItems)
-                ]
+                'message' => 'Cuesheet saved successfully',
+                'cuesheet_id' => $trxCueSheet->szcuesheetid,
+                'file_id' => $fileId,
+                'items_created' => count($createdItems)
             ]);
 
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            Log::error("Validation failed: " . json_encode($e->errors()));
+            return response()->json([
+                'success' => false,
+                'message' => 'Validation failed: ' . json_encode($e->errors())
+            ], 422);
         } catch (\Exception $e) {
-            Log::error("Failed to finalize job {$jobId}: " . $e->getMessage() . ' in file ' . $e->getFile() . ' on line ' . $e->getLine());
-            return response()->json(['error' => 'Failed to finalize job record: ' . $e->getMessage()], 500);
+            Log::error("Failed to save cuesheet: " . $e->getMessage());
+            Log::error("Stack trace: " . $e->getTraceAsString());
+            
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to save cuesheet: ' . $e->getMessage()
+            ], 500);
         }
     }
 
@@ -475,16 +710,19 @@ class VideoController extends Controller
         return 'COMP_' . md5($composerName);
     }
 
-    private function timeStringToSeconds($timeString)
+    /**
+     * Helper method to convert time string (MM:SS or M:SS) to seconds
+     */
+    private function timeStringToSeconds($timeString)   
     {
         $parts = explode(':', $timeString);
         $seconds = 0;
 
         if (count($parts) == 2) {
-            // MM:SS format
+            // MM:SS or M:SS format
             $seconds = (int) $parts[0] * 60 + (int) $parts[1];
         } elseif (count($parts) == 3) {
-            // H:MM:SS format
+            // HH:MM:SS format
             $seconds = (int) $parts[0] * 3600 + (int) $parts[1] * 60 + (int) $parts[2];
         }
 
@@ -492,15 +730,37 @@ class VideoController extends Controller
     }
 
     /**
+     * Helper method to format seconds to MM:SS format (matching Flask output)
+     * This ensures consistency between original detection and saved results
+     */
+    private function formatTimePosition($seconds)
+    {
+        if (is_null($seconds) || $seconds < 0) {
+            return '0:00';
+        }
+        
+        $seconds = (int) $seconds;
+        $minutes = floor($seconds / 60);
+        $remainingSeconds = $seconds % 60;
+        
+        // Format as M:SS (no leading zero on minutes, matching Flask format)
+        return sprintf('%d:%02d', $minutes, $remainingSeconds);
+    }
+
+    /**
      * Helper method to convert seconds to time format (HH:MM:SS)
      */
     private function secondsToTime($seconds)
     {
+        if (is_null($seconds) || $seconds < 0) {
+            return '00:00:00';
+        }
+        
         $hours = floor($seconds / 3600);
         $minutes = floor(($seconds % 3600) / 60);
-        $seconds = $seconds % 60;
+        $remainingSeconds = $seconds % 60;
 
-        return sprintf('%02d:%02d:%02d', $hours, $minutes, $seconds);
+        return sprintf('%02d:%02d:%02d', $hours, $minutes, $remainingSeconds);
     }
 
     public function showDetail($szcuesheetid, $shitem)
@@ -520,5 +780,330 @@ class VideoController extends Controller
             'composer_name' => $item->szcomposername,
             // Add more fields if needed
         ]);
+    }
+
+    // Add this method to VideoController.php
+    public function getProgress($jobId)
+    {
+        try {
+            $job = VideoProcessingJob::find($jobId);
+            
+            if (!$job) {
+                return response()->json([
+                    'status' => 'not_found',
+                    'message' => 'Job not found',
+                    'percentage' => 0
+                ], 404);
+            }
+            
+            $results = $job->results;
+            
+            if (is_string($results)) {
+                $results = json_decode($results, true) ?? [];
+            } elseif (is_null($results)) {
+                $results = [];
+            }
+            
+            $progressData = $results['progress'] ?? null;
+            
+            if ($progressData) {
+                return response()->json([
+                    'status' => $job->status,
+                    'progress' => $progressData['percentage'] ?? 0,
+                    'message' => $progressData['message'] ?? '',
+                    'timestamp' => $progressData['timestamp'] ?? now()->toIso8601String()
+                ]);
+            }
+            
+            $progressKey = "job_progress_{$jobId}";
+            $progress = Cache::get($progressKey);
+            
+            if ($progress) {
+                return response()->json($progress);
+            }
+            
+            return response()->json([
+                'message' => ucfirst($job->status),
+                'percentage' => $job->status === 'completed' ? 100 : 
+                            ($job->status === 'processing' ? 50 : 0),
+                'status' => $job->status
+            ]);
+            
+        } catch (\Exception $e) {
+            Log::error("Failed to get progress for job {$jobId}: " . $e->getMessage());
+            return response()->json([
+                'error' => 'Failed to get progress',
+                'message' => $e->getMessage(),
+                'percentage' => 0,
+                'status' => 'error'
+            ], 500);
+        }
+    }
+
+
+    // Optional: Receive progress updates from Flask
+    public function updateProgressFromFlask(Request $request, $jobId)
+    {
+        $progressKey = "job_progress_{$jobId}";
+        
+        $progressData = [
+            'message' => $request->input('message'),
+            'percentage' => $request->input('percentage'),
+            'details' => $request->input('details', []),
+            'timestamp' => now()->toIso8601String()
+        ];
+        
+        Cache::put($progressKey, $progressData, now()->addMinutes(30));
+        
+        // Also update job record
+        $job = VideoProcessingJob::find($jobId);
+        if ($job) {
+            $currentData = is_string($job->results) ? json_decode($job->results, true) : ($job->results ?? []);
+            $currentData['progress'] = $progressData;
+            $job->update(['results' => $currentData]);
+        }
+        
+        return response()->json(['success' => true]);
+    }
+
+    public function cancelJob($jobId)
+    {
+        try {
+            $job = VideoProcessingJob::find($jobId);
+            
+            if (!$job) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Job not found'
+                ], 404);
+            }
+            
+            if (!in_array($job->status, ['queued', 'processing', 'downloading', 'uploading'])) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Cannot cancel a job that is not active'
+                ], 400);
+            }
+            
+            $job->update(['status' => 'cancelled']);
+            Cache::forget("job_progress_{$jobId}");
+            
+            return response()->json([
+                'success' => true,
+                'message' => 'Job cancelled successfully'
+            ]);
+            
+        } catch (\Exception $e) {
+            Log::error("Failed to cancel job {$jobId}: " . $e->getMessage());
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to cancel job: ' . $e->getMessage()
+            ], 500);
+        }
+    }
+
+    // Add these methods to your VideoController.php
+
+    public function loadCuesheet($cuesheetId)
+    {
+        try {
+            $cuesheet = CalaTrxCueSheet::where('szcuesheetid', $cuesheetId)->first();
+            
+            if (!$cuesheet) {
+                return response()->json(['error' => 'Cuesheet not found'], 404);
+            }
+
+            $file = CalaTrxFile::where('szfileid', $cuesheet->szfileid)->first();
+            
+            if (!$file) {
+                return response()->json(['error' => 'File not found'], 404);
+            }
+
+            $items = CalaTrxCueSheetItem::where('szcuesheetid', $cuesheetId)
+                ->orderBy('shitem')
+                ->get();
+
+            $results = [];
+            
+            foreach ($items as $item) {
+                // ✅ FIX: Convert stored seconds back to MM:SS format (not HH:MM:SS)
+                $startTime = $this->formatTimePosition($item->dtmstarttime);
+                $endTime = $this->formatTimePosition($item->dtmendtime);
+                
+                $results[] = [
+                    'song' => $item->szartistname . ' - ' . $item->szsongtitle,
+                    'artist' => $item->szartistname,
+                    'position' => $startTime . ' - ' . $endTime, // ✅ Properly formatted as MM:SS
+                    'confidence' => $item->decconfidence ?? $item->rn_songsong_id,
+                    'szcuesheetid' => $item->szcuesheetid,
+                    'shitem' => $item->shitem
+                ];
+            }
+
+            // ✅ FIX: Find the original job to get the disk filename
+            // For saved cuesheets, we need to find the ORIGINAL job (not the saved one)
+            $job = VideoProcessingJob::where('szfileid', $file->szfileid)
+                ->where('source', '!=', 'saved')  // Exclude saved records
+                ->first();
+            
+            $diskFilename = null;
+            
+            if ($job) {
+                $diskFilename = $job->filename; // This is TRXF_xxx.mp4
+                Log::info("Found original job for cuesheet, disk filename: {$diskFilename}");
+            } else {
+                // Fallback: try to reconstruct from szfileid
+                $diskFilename = $file->szfileid . '.mp4';
+                Log::warning("No original job found for {$file->szfileid}, using fallback: {$diskFilename}");
+            }
+
+            $videoPath = storage_path('app/private/public/videos/' . $diskFilename);
+            $duration = 0;
+            
+            Log::info("Checking video path: {$videoPath}");
+            Log::info("Video file exists: " . (file_exists($videoPath) ? 'YES' : 'NO'));
+            
+            if (file_exists($videoPath)) {
+                $getID3 = new \getID3;
+                $fileInfo = $getID3->analyze($videoPath);
+                $duration = $fileInfo['playtime_seconds'] ?? 0;
+                Log::info("Video duration from file: {$duration}");
+            } else {
+                Log::warning("Video file not found at: {$videoPath}");
+                // Try to get duration from database if file doesn't exist
+                $duration = $file->dtmtotalduration ?? 0;
+                Log::info("Using duration from database: {$duration}");
+            }
+
+            $videoUrl = route('video.stream', ['filename' => $diskFilename]);
+            Log::info("Generated video URL: {$videoUrl}");
+
+            return response()->json([
+                'filename' => $file->szfilename,  // Display name (with "Saved")
+                'disk_filename' => $diskFilename, // Actual disk filename for streaming
+                'results' => $results,
+                'duration' => $duration,
+                'video_url' => $videoUrl,
+                'start_time' => $file->dtmcreated,
+                'total_duration' => $file->dtmtotalduration ?? $duration,
+                'video_exists' => file_exists($videoPath)  // ✅ Add flag to check existence
+            ]);
+
+        } catch (\Exception $e) {
+            Log::error("Failed to load cuesheet: " . $e->getMessage());
+            return response()->json(['error' => 'Failed to load cuesheet'], 500);
+        }
+    }
+
+    public function deleteVideo($jobId)
+    {
+        try {
+            $job = VideoProcessingJob::find($jobId);
+            
+            if (!$job) {
+                return response()->json([
+                    'success' => false, 
+                    'message' => 'Job not found'
+                ], 404);
+            }
+            
+            // If job has szfileid, soft delete the related records
+            if ($job->szfileid) {
+                // Soft delete file record
+                CalaTrxFile::where('szfileid', $job->szfileid)->update([
+                    'bactive' => \DB::raw('FALSE'),
+                    'szupdateby' => 'system',
+                    'dtmupdated' => now()->format('Y-m-d')
+                ]);
+                
+                // Soft delete cuesheet records
+                CalaTrxCueSheet::where('szfileid', $job->szfileid)->update([
+                    'bactive' => \DB::raw('FALSE'),
+                    'szupdateby' => 'system',
+                    'dtmupdated' => now()->format('Y-m-d')
+                ]);
+                
+                Log::info("Soft deleted records for szfileid: {$job->szfileid}");
+            }
+            
+            // Delete the job record from video_processing_jobs
+            $job->delete();
+            
+            return response()->json([
+                'success' => true, 
+                'message' => 'Video deleted successfully'
+            ]);
+            
+        } catch (\Exception $e) {
+            Log::error("Failed to delete video {$jobId}: " . $e->getMessage());
+            return response()->json([
+                'success' => false, 
+                'message' => 'Failed to delete: ' . $e->getMessage()
+            ], 500);
+        }
+    }
+
+    public function deleteCuesheet($cuesheetId)
+    {
+        try {
+            // Find the cuesheet
+            $cuesheet = CalaTrxCueSheet::where('szcuesheetid', $cuesheetId)->first();
+            
+            if (!$cuesheet) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Cuesheet not found'
+                ], 404);
+            }
+            
+            // Delete associated cuesheet items (hard delete - table has no bactive column)
+            CalaTrxCueSheetItem::where('szcuesheetid', $cuesheetId)->delete();
+            
+            // Soft delete the cuesheet
+            $cuesheet->update([
+                'bactive' => \DB::raw('FALSE'),
+                'szupdateby' => 'system',
+                'dtmupdated' => now()->format('Y-m-d')
+            ]);
+            
+            Log::info("Deleted cuesheet items and soft-deleted cuesheet: {$cuesheetId}");
+            
+            return response()->json([
+                'success' => true,
+                'message' => 'Saved cuesheet deleted successfully'
+            ]);
+            
+        } catch (\Exception $e) {
+            Log::error("Failed to delete cuesheet {$cuesheetId}: " . $e->getMessage());
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to delete cuesheet: ' . $e->getMessage()
+            ], 500);
+        }
+    }
+
+    private function updateProgress($percentage, $message)
+    {
+        $progressKey = "job_progress_{$this->jobRecord->id}";
+        
+        $progressData = [
+            'message' => $message,
+            'percentage' => $percentage,
+            'timestamp' => now()->toIso8601String()
+        ];
+        
+        Cache::put($progressKey, $progressData, now()->addMinutes(30));
+        
+        // FIXED: Check if results is already an array
+        $currentData = $this->jobRecord->results;
+        
+        if (is_string($currentData)) {
+            $currentData = json_decode($currentData, true) ?? [];
+        } elseif (!is_array($currentData)) {
+            $currentData = [];
+        }
+        
+        $currentData['progress'] = $progressData;
+        $this->jobRecord->update(['results' => $currentData]);
     }
 }
