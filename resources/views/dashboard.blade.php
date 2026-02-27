@@ -892,6 +892,16 @@
                                 throw parseError;
                             }
                         } else {
+                            console.error('=== SERVER ERROR ===');
+                            console.error('Status:', xhr.status);
+                            console.error('Response:', xhr.responseText);
+                            try {
+                                const errorData = JSON.parse(xhr.responseText);
+                                console.error('Validation errors:', errorData);
+                                alert(`Upload failed (${xhr.status}): ${JSON.stringify(errorData.errors || errorData.message || errorData)}`);
+                            } catch (e) {
+                                console.error('Could not parse error response');
+                            }
                             throw new Error(`Server responded with ${xhr.status}`);
                         }
                     });

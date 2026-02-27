@@ -26,6 +26,8 @@ Route::get('/', function () {
 Route::get('/songs/upload', [SongController::class, 'showUploadForm'])->name('songs.upload');
 Route::post('/songs/upload', [SongController::class, 'uploadSong'])->name('songs.store');
 Route::get('/songs', [SongController::class, 'index'])->name('songs.index');
+Route::get('/songs/list', [SongController::class, 'listSongs'])->name('songs.list');
+Route::delete('/songs/delete/{songId}', [SongController::class, 'deleteSong'])->name('songs.delete');
 
 // == VIDEO PROCESSING ROUTES ==
 
