@@ -37,7 +37,7 @@ class VideoController extends Controller
             $diskFilename = $fileId . '.' . $extension;
             
             // Store with unique ID on disk
-            $videoFile->storeAs('/public/videos', $diskFilename);
+            $videoFile->storeAs('public/videos', $diskFilename);
 
             // Create job record - NOW STORE ORIGINAL FILENAME IN COLUMN
             $jobRecord = VideoProcessingJob::create([

@@ -63,6 +63,7 @@ class ProcessVideoJob implements ShouldQueue
             // Handle YouTube downloads with progress
             if ($this->source === 'youtube') {
                 $jobRecord->update(['status' => 'downloading']);
+                $this->updateProgress($jobRecord, 5, 'Downloading video from YouTube (720p HD)...');
                 $videoPath = $this->downloadYouTubeVideo($this->url, $this->filename);
                 
                 if ($this->isJobCancelled($jobRecord)) {
@@ -166,11 +167,19 @@ class ProcessVideoJob implements ShouldQueue
 
         $outputPath = $downloadDir . DIRECTORY_SEPARATOR . $filename;
         $ytDlpPath = env('YT_DLP_PATH', 'yt-dlp');
+        $ffmpegPath = env('FFMPEG_PATH', 'ffmpeg');
 
-        // This line is fix: No quotes around %s for output and url
+        // Optimization:
+        // 1. -N 4: Multi-threaded fragment downloading (4 concurrent connections)
+        // 2. height<=720: Cap video at 720p HD (avoids bloated 1080p/4K files for dashboard preview)
+        // 3. bestaudio[ext=m4a]: Preserve best audio quality for song recognition
+        $formatOption = 'bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=720]+bestaudio/best[height<=720]/best';
+
         $command = sprintf(
-            '%s --no-playlist --no-overwrites --no-post-overwrites --no-keep-video --no-cache-dir --no-mtime --no-part --no-write-thumbnail --no-write-description --no-write-info-json --no-write-annotations --no-write-sub --convert-subs none -f "best[ext=mp4]" -o %s %s',
+            '%s --no-playlist --no-overwrites --no-post-overwrites --no-keep-video --no-cache-dir --no-mtime --no-part --no-write-thumbnail --no-write-description --no-write-info-json --no-write-sub --convert-subs none -N 4 --ffmpeg-location %s -f %s --merge-output-format mp4 -o %s %s',
             escapeshellarg($ytDlpPath),
+            escapeshellarg($ffmpegPath),
+            escapeshellarg($formatOption),
             escapeshellarg($outputPath),
             escapeshellarg($url)
         );
@@ -204,7 +213,9 @@ class ProcessVideoJob implements ShouldQueue
         $mp3Filename = pathinfo($videoPath, PATHINFO_FILENAME) . '.mp3';
         $fullMp3Path = $audioDir . $mp3Filename;
 
-        $command = "ffmpeg -y -i " . escapeshellarg($videoPath) . " -vn -ar 44100 -ac 2 -b:a 192k " . escapeshellarg($fullMp3Path) . " 2>&1";
+        // Get FFmpeg path from environment or use default
+        $ffmpegPath = env('FFMPEG_PATH', 'ffmpeg');
+        $command = escapeshellarg($ffmpegPath) . " -y -threads 0 -i " . escapeshellarg($videoPath) . " -vn -ar 44100 -ac 2 -b:a 192k " . escapeshellarg($fullMp3Path) . " 2>&1";
 
         exec($command, $output, $returnCode);
 

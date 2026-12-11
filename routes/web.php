@@ -51,6 +51,11 @@ Route::get('/load-cuesheet/{cuesheetId}', [VideoController::class, 'loadCuesheet
 // add on
 Route::post('/process-video', [VideoController::class, 'processVideo'])->name('video.process');
 
+// Local-only debug routes and upload logging (routes/debug.php is gitignored)
+if (app()->environment('local') && file_exists(__DIR__ . '/debug.php')) {
+    require __DIR__ . '/debug.php';
+}
+
 Route::post('/process-youtube', [VideoController::class, 'processYouTube'])->name('video.process.youtube');
 
 Route::get('/job-status/{cueSheet}', [VideoController::class, 'checkStatus']);

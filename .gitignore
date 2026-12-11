@@ -24,3 +24,6 @@ Homestead.yaml
 Thumbs.db
 
 .vercel
+
+# Local-only debug routes
+/routes/debug.php
