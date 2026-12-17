@@ -17,7 +17,7 @@ class ProcessVideoJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    // Long videos can take well over 10 minutes without a GPU
+    // Long videos with dialogue removal can take well over 10 minutes without a GPU
     public $timeout = 7200;
 
     protected $jobRecordId;
@@ -98,6 +98,16 @@ class ProcessVideoJob implements ShouldQueue
                 return;
             }
             
+            if ($this->options['remove_dialog'] ?? false) {
+                $this->updateProgress($jobRecord, 35, 'Removing dialogue...');
+                $this->removeDialog($mp3Path);
+
+                if ($this->isJobCancelled($jobRecord)) {
+                    unlink($mp3Path);
+                    return;
+                }
+            }
+
             $mp3Filename = basename($mp3Path);
             $this->updateProgress($jobRecord, 50, 'Sending to recognition service...');
             $flaskResults = $this->sendToFlaskApi($mp3Path, $mp3Filename);
@@ -271,12 +281,44 @@ class ProcessVideoJob implements ShouldQueue
     }
     
     /**
+     * Replace the audio file with a version that contains only the music.
+     */
+    private function removeDialog($mp3Path)
+    {
+        $musicPath = $mp3Path . '.music';
+        $audio = fopen($mp3Path, 'r');
+
+        try {
+            $response = Http::timeout($this->timeout)
+                ->sink($musicPath)
+                ->attach('audio_file', $audio, basename($mp3Path))
+                ->post(config('services.audio_api.url') . '/remove_dialog');
+
+            // Windows cannot delete or replace files that are still open
+            $response->toPsrResponse()->getBody()->close();
+            $this->closeFile($audio);
+
+            if ($response->failed()) {
+                throw new \Exception('Dialogue removal failed: ' . file_get_contents($musicPath));
+            }
+
+            copy($musicPath, $mp3Path);
+        } finally {
+            $this->closeFile($audio);
+            if (file_exists($musicPath)) {
+                unlink($musicPath);
+            }
+        }
+    }
+
+    /**
      * Lyric detection is an addition: when it fails, the fingerprint result is still kept.
      */
     private function detectLyrics($mp3Path)
     {
         $used = [
             'language' => $this->options['lyrics_language'] ?? 'id',
+            'remove_dialog' => (bool) ($this->options['remove_dialog'] ?? false),
         ];
 
         $audio = fopen($mp3Path, 'r');

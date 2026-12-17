@@ -22,6 +22,7 @@ class VideoController extends Controller
     private const DETECTION_RULES = [
         'detect_lyrics' => 'sometimes|boolean',
         'lyrics_language' => 'sometimes|in:id,en,both',
+        'remove_dialog' => 'sometimes|boolean',
     ];
 
     private function detectionOptions(Request $request): array
@@ -29,6 +30,7 @@ class VideoController extends Controller
         return [
             'detect_lyrics' => $request->boolean('detect_lyrics'),
             'lyrics_language' => $request->input('lyrics_language', 'id'),
+            'remove_dialog' => $request->boolean('remove_dialog'),
         ];
     }
 

@@ -180,6 +180,11 @@
                     <option value="both">Indonesian + English (slower)</option>
                 </select>
             </label>
+            <label class="flex items-center gap-2 cursor-pointer"
+                title="For videos where people talk over the music. Takes longer.">
+                <input type="checkbox" id="removeDialog" class="bg-gray-900 border-gray-600 rounded focus:ring-blue-600">
+                Remove dialogue first (slower)
+            </label>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-6 w-full">
@@ -840,6 +845,7 @@
 
             const detectLyrics = document.getElementById('detectLyrics');
             const lyricsLanguage = document.getElementById('lyricsLanguage');
+            const removeDialog = document.getElementById('removeDialog');
 
             detectLyrics.addEventListener('change', () => {
                 lyricsLanguage.disabled = !detectLyrics.checked;
@@ -848,7 +854,8 @@
             function getDetectionOptions() {
                 return {
                     detect_lyrics: detectLyrics.checked ? 1 : 0,
-                    lyrics_language: lyricsLanguage.value
+                    lyrics_language: lyricsLanguage.value,
+                    remove_dialog: removeDialog.checked ? 1 : 0
                 };
             }
 
@@ -1567,6 +1574,7 @@
                 const languages = { id: 'Indonesian', en: 'English', both: 'Indonesian + English' };
 
                 const details = [languages[lyricResults.language]];
+                if (lyricResults.remove_dialog) details.push('dialogue removed');
                 let html = `<h3 class="font-medium mb-2">Lyrics <span class="text-xs text-gray-400">(${details.join(', ')})</span></h3>`;
 
                 if (lyricResults.status === 'failed') {
