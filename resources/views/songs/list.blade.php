@@ -95,6 +95,11 @@
                 <h1 class="text-4xl font-bold text-white mb-2">Song Database</h1>
                 <p class="text-gray-400">Browse all available songs in the system</p>
             </div>
+            <div class="flex gap-3">
+            <a href="{{ route('songs.upload') }}"
+               class="bg-green-600 hover:bg-green-700 text-white px-6 py-3 rounded-lg font-medium transition-colors duration-200">
+                + Add Songs
+            </a>
             <a href="{{ route('dashboard') }}" 
                class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-lg font-medium transition-colors duration-200 flex items-center gap-2">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -102,6 +107,7 @@
                 </svg>
                 Back to Dashboard
             </a>
+            </div>
         </div>
 
         <!-- Search and Stats Bar -->
@@ -188,7 +194,8 @@
                                 <td class="px-6 py-4 text-gray-400 text-sm">
                                     {{ $song->dtmcreated ? $song->dtmcreated->format('M d, Y') : '—' }}
                                 </td>
-                                <td class="px-6 py-4 text-center">
+                                <td class="px-6 py-4 text-center whitespace-nowrap">
+                                    <a href="{{ route('songs.lyrics.edit', $song->szsongid) }}" class="inline-flex items-center px-3 py-2 mr-1 {{ $song->lyric ? 'bg-green-700 hover:bg-green-600' : 'bg-gray-600 hover:bg-gray-500' }} text-white text-sm font-medium rounded-lg transition-colors duration-200">{{ $song->lyric ? 'Lyrics' : '+ Lyrics' }}</a>
                                     <button type="button" data-song-id="{{ $song->szsongid }}" class="delete-song-btn inline-flex items-center px-3 py-2 bg-red-600 hover:bg-red-700 text-white text-sm font-medium rounded-lg transition-colors duration-200">
                                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
@@ -416,7 +423,8 @@
                         <td class="px-6 py-4"><span class="text-gray-300 text-sm">${escapeHtml(it.szcomposerid || '—')}</span></td>
                         <td class="px-6 py-4"><span class="text-gray-300 text-sm">${escapeHtml(it.szperformerid || '—')}</span></td>
                         <td class="px-6 py-4 text-gray-400 text-sm">${ it.dtmcreated ? new Date(it.dtmcreated * 1000).toLocaleDateString(undefined, { month: 'short', day: '2-digit', year: 'numeric' }) : '—' }</td>
-                        <td class="px-6 py-4 text-center">
+                        <td class="px-6 py-4 text-center whitespace-nowrap">
+                            <a href="/songs/${encodeURIComponent(it.szsongid || '')}/lyrics" class="inline-flex items-center px-3 py-2 mr-1 ${it.has_lyrics ? 'bg-green-700 hover:bg-green-600' : 'bg-gray-600 hover:bg-gray-500'} text-white text-sm font-medium rounded-lg transition-colors duration-200">${it.has_lyrics ? 'Lyrics' : '+ Lyrics'}</a>
                             <button type="button" data-song-id="${escapeHtml(it.szsongid || '')}" class="delete-song-btn inline-flex items-center px-3 py-2 bg-red-600 hover:bg-red-700 text-white text-sm font-medium rounded-lg transition-colors duration-200">
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>

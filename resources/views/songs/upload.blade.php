@@ -1,3 +1,7 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Upload Songs</title>
 <style>
     * {
         margin: 0;
@@ -206,6 +210,72 @@
         background: #f5f5f5;
         cursor: not-allowed;
     }
+    textarea {
+        width: 100%;
+        padding: 10px;
+        border: 2px solid #e0e0e0;
+        border-radius: 6px;
+        font: inherit;
+        font-size: 14px;
+        line-height: 1.5;
+        resize: vertical;
+    }
+    textarea:focus {
+        outline: none;
+        border-color: #667eea;
+    }
+    textarea:disabled {
+        background: #f5f5f5;
+    }
+    .youtube-section {
+        display: flex;
+        gap: 10px;
+        margin-bottom: 20px;
+    }
+    .youtube-section .btn {
+        white-space: nowrap;
+    }
+    .lyrics-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 6px;
+    }
+    .lyrics-toolbar label {
+        margin-bottom: 0;
+    }
+    .lyrics-toolbar select {
+        padding: 5px 8px;
+        border: 1px solid #ccc;
+        border-radius: 6px;
+        font-size: 12px;
+        max-width: 260px;
+    }
+    .checkbox {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+    }
+    .btn-small {
+        background: #667eea;
+        color: white;
+        border: none;
+        padding: 6px 12px;
+        border-radius: 6px;
+        cursor: pointer;
+        font-size: 12px;
+    }
+    .btn-small:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+    }
+    .btn-secondary {
+        background: white;
+        color: #667eea;
+        border: 1px solid #667eea;
+        padding: 5px 11px;
+    }
     .default-artist-section {
         background: #f8f9ff;
         padding: 20px;
@@ -291,10 +361,12 @@
 <div class="container">
     <div class="header">
         <h1>🎵 Upload Songs</h1>
-        <!-- <a href="{{ route('songs.index') }}" class="back-link">← Back to Song Database</a> -->
+        <a href="{{ route('songs.list') }}" class="back-link">← Back to Song Database</a>
     </div>
 
     <div id="alertContainer"></div>
+
+    <input type="file" id="lyricsFileInput" class="file-input" accept=".docx,.txt,.lrc">
 
     <div class="upload-section">
         <div class="default-artist-section">
@@ -303,6 +375,12 @@
                 <input type="text" id="defaultArtist">
                 <div class="default-artist-note">💡 This will be applied to all songs that don't have an artist specified</div>
             </div>
+        </div>
+
+        <label for="youtubeUrl">YouTube Link</label>
+        <div class="youtube-section">
+            <input type="text" id="youtubeUrl" placeholder="https://www.youtube.com/watch?v=...">
+            <button class="btn" id="youtubeBtn" type="button">Add Link</button>
         </div>
 
         <div class="drop-zone" id="dropZone">
@@ -314,13 +392,13 @@
 
         <div id="fileListContainer" style="display: none;">
             <div class="file-list">
-                <div class="file-list-header">Selected Files (<span id="fileCount">0</span>)</div>
+                <div class="file-list-header">Selected Songs (<span id="fileCount">0</span>)</div>
                 <div id="fileList"></div>
             </div>
 
             <div class="upload-actions">
                 <button class="btn" id="uploadBtn" onclick="startUpload()">
-                    <span id="uploadBtnText">Upload All Files</span>
+                    <span id="uploadBtnText">Add All Songs</span>
                 </button>
                 <button class="btn" id="clearBtn" onclick="clearFiles()" style="background: #6c757d;">Clear All</button>
             </div>
@@ -329,14 +407,31 @@
 </div>
 
 <script>
-    let selectedFiles = [];
+    let items = [];
+    let nextId = 1;
+    let busy = false;
     const maxFileSize = 100 * 1024 * 1024; // 100MB
+    const csrfToken = '{{ csrf_token() }}';
 
     const dropZone = document.getElementById('dropZone');
     const fileInput = document.getElementById('fileInput');
     const fileList = document.getElementById('fileList');
     const fileListContainer = document.getElementById('fileListContainer');
     const uploadBtn = document.getElementById('uploadBtn');
+    const youtubeUrl = document.getElementById('youtubeUrl');
+    const youtubeBtn = document.getElementById('youtubeBtn');
+    const lyricsFileInput = document.getElementById('lyricsFileInput');
+    let lyricsFileItemId = null;
+
+    function esc(value) {
+        return String(value ?? '').replace(/[&<>"']/g, c => (
+            {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]
+        ));
+    }
+
+    function getItem(id) {
+        return items.find(i => i.id === id);
+    }
 
     // Click to browse
     dropZone.addEventListener('click', () => fileInput.click());
@@ -360,159 +455,422 @@
     // File input change
     fileInput.addEventListener('change', (e) => {
         handleFiles(e.target.files);
+        fileInput.value = '';
     });
 
+    lyricsFileInput.addEventListener('change', () => {
+        const file = lyricsFileInput.files[0];
+        if (file) readLyricsFile(lyricsFileItemId, file);
+        lyricsFileInput.value = '';
+    });
+
+    youtubeBtn.addEventListener('click', addYouTube);
+    youtubeUrl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') addYouTube();
+    });
+
+    function newItem(data) {
+        return {
+            id: nextId++,
+            file: null,
+            url: null,
+            name: '',
+            detail: '',
+            duration: null,
+            songTitle: '',
+            artist: '',
+            lyrics: '',
+            syncedLyrics: '',
+            language: '',
+            instrumental: false,
+            lyricsSource: '',
+            candidates: [],
+            lyricsNote: '',
+            searching: false,
+            readingFile: false,
+            duplicate: false,
+            status: 'pending',
+            message: '',
+            ...data
+        };
+    }
+
     function handleFiles(files) {
-        const validFiles = Array.from(files).filter(file => {
+        Array.from(files).forEach(file => {
+            if (/\.(docx?|txt|lrc|pdf|rtf)$/i.test(file.name)) {
+                showAlert(`"${file.name}" is not an audio file. Add the song first, then click "Upload Lyrics" on that song.`, 'error');
+                return;
+            }
             if (file.size > maxFileSize) {
                 showAlert(`File "${file.name}" is too large (max 100MB)`, 'error');
-                return false;
+                return;
             }
-            return true;
-        });
+            if (items.find(i => i.file && i.file.name === file.name)) return;
 
-        validFiles.forEach(file => {
-            if (!selectedFiles.find(f => f.file.name === file.name)) {
-                const songTitle = file.name.replace(/\.[^/.]+$/, '');
-                
-                selectedFiles.push({
-                    file: file,
-                    songTitle: songTitle,
-                    artist: '',
-                    status: 'pending',
-                    message: ''
-                });
-            }
+            items.push(newItem({
+                file: file,
+                name: '📄 ' + file.name,
+                detail: (file.size / (1024 * 1024)).toFixed(2) + ' MB',
+                songTitle: file.name.replace(/\.[^/.]+$/, '')
+            }));
         });
 
         renderFileList();
     }
 
+    async function postJson(url, data) {
+        const response = await fetch(url, {
+            method: 'POST',
+            body: JSON.stringify(data),
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': csrfToken,
+                'Accept': 'application/json'
+            }
+        });
+        return { response, result: await response.json() };
+    }
+
+    async function addYouTube() {
+        const url = youtubeUrl.value.trim();
+        if (!url || youtubeBtn.disabled) return;
+
+        youtubeBtn.disabled = true;
+        youtubeBtn.textContent = 'Reading link...';
+
+        try {
+            const { response, result } = await postJson('{{ route("songs.youtube.info") }}', { url });
+            if (!response.ok) {
+                showAlert(result.error || result.message || 'Could not read this link', 'error');
+                return;
+            }
+            if (items.find(i => i.url === result.url)) {
+                showAlert('This video is already in the list', 'error');
+                return;
+            }
+
+            const minutes = Math.floor(result.duration / 60);
+            const seconds = String(result.duration % 60).padStart(2, '0');
+            const item = newItem({
+                url: result.url,
+                name: '▶️ ' + result.video_title,
+                detail: `${result.channel} · ${minutes}:${seconds}`,
+                duration: result.duration,
+                songTitle: result.title,
+                artist: result.artist
+            });
+            items.push(item);
+            youtubeUrl.value = '';
+            renderFileList();
+        } catch (error) {
+            showAlert('Network error: ' + error.message, 'error');
+        } finally {
+            youtubeBtn.disabled = false;
+            youtubeBtn.textContent = 'Add Link';
+        }
+    }
+
+    function pickLyricsFile(id) {
+        lyricsFileItemId = id;
+        lyricsFileInput.click();
+    }
+
+    // Tells what was taken out of the file, and warns when it belongs to another song
+    function fileNote(result, songTitle) {
+        if (!result.title) return '';
+        const plain = text => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+        const inFile = plain(result.title), song = plain(songTitle);
+        const matches = inFile.includes(song) || song.includes(inFile);
+        return (matches ? '' : '⚠️ Is this the right file? The title in the file is different. ')
+            + `In the file: "${result.title}", composer ${result.composer} (not saved as lyrics).`;
+    }
+
+    async function readLyricsFile(id, file) {
+        const item = getItem(id);
+        if (!item || item.readingFile) return;
+        if (item.lyrics.trim() && !confirm(`Replace the current lyrics with "${file.name}"?`)) return;
+
+        item.readingFile = true;
+        item.lyricsNote = 'Reading file...';
+        renderFileList();
+
+        try {
+            const formData = new FormData();
+            formData.append('lyrics_file', file);
+            const response = await fetch('{{ route("songs.lyrics.file") }}', {
+                method: 'POST',
+                body: formData,
+                headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' }
+            });
+            const result = await response.json();
+
+            if (!response.ok) {
+                item.lyricsNote = result.error || result.message || 'Could not read this file';
+            } else {
+                item.lyrics = result.lyrics;
+                item.syncedLyrics = result.synced_lyrics || '';
+                item.language = '';
+                item.instrumental = false;
+                item.lyricsSource = result.source;
+                item.lyricsNote = fileNote(result, item.songTitle);
+            }
+        } catch (error) {
+            item.lyricsNote = 'Network error: ' + error.message;
+        }
+
+        item.readingFile = false;
+        renderFileList();
+    }
+
+    async function findLyrics(id) {
+        const item = getItem(id);
+        if (!item || item.searching) return;
+        if (!item.songTitle.trim()) {
+            showAlert('Enter a song title first', 'error');
+            return;
+        }
+
+        item.searching = true;
+        item.lyricsNote = 'Searching lyrics...';
+        renderFileList();
+
+        try {
+            const params = new URLSearchParams({
+                title: item.songTitle.trim(),
+                artist: item.artist.trim() || document.getElementById('defaultArtist').value.trim()
+            });
+            if (item.duration) params.set('duration', item.duration);
+
+            const response = await fetch('{{ route("songs.lyrics.search") }}?' + params, {
+                headers: { 'Accept': 'application/json' }
+            });
+            const result = await response.json();
+
+            if (!response.ok) {
+                item.lyricsNote = result.error || result.message || 'Lyrics search failed';
+            } else if (result.results.length === 0) {
+                item.lyricsNote = 'No lyrics found. Check the title and artist, or upload or paste the lyrics.';
+            } else {
+                item.candidates = result.results;
+                item.lyricsNote = '';
+                // Never overwrite lyrics from a file or typed by the user
+                if (!item.lyrics.trim() || item.lyricsSource.startsWith('lrclib:')) {
+                    applyCandidate(item, 0);
+                } else {
+                    item.lyricsNote = 'Your lyrics were kept. To use a search result instead, choose it from the list.';
+                }
+            }
+        } catch (error) {
+            item.lyricsNote = 'Network error: ' + error.message;
+        }
+
+        item.searching = false;
+        renderFileList();
+    }
+
+    function applyCandidate(item, index) {
+        const c = item.candidates[index];
+        if (!c) return;
+        item.lyrics = c.lyrics;
+        item.syncedLyrics = c.synced_lyrics || '';
+        item.language = c.language || '';
+        item.instrumental = c.instrumental;
+        item.lyricsSource = c.source;
+    }
+
+    function chooseCandidate(id, index) {
+        const item = getItem(id);
+        if (index !== '') {
+            applyCandidate(item, Number(index));
+            item.lyricsNote = '';
+        }
+        renderFileList();
+    }
+
+    function editLyrics(id, value) {
+        const item = getItem(id);
+        item.lyrics = value;
+        // Timestamps no longer match edited text. Corrected publisher lyrics still come from that file.
+        item.syncedLyrics = '';
+        if (!value.trim() || !item.lyricsSource.startsWith('file:')) item.lyricsSource = '';
+    }
+
+    function setInstrumental(id, checked) {
+        getItem(id).instrumental = checked;
+        renderFileList();
+    }
+
+    function languageOptions(selected) {
+        const languages = { '': 'Auto', id: 'Indonesian', en: 'English', ja: 'Japanese' };
+        return Object.entries(languages).map(([code, label]) =>
+            `<option value="${code}" ${code === selected ? 'selected' : ''}>${label}</option>`
+        ).join('');
+    }
+
+    function renderLyrics(item, disabled) {
+        const working = item.searching || item.readingFile;
+        const onlyCurrent = item.candidates.length === 1 && item.candidates[0].source === item.lyricsSource;
+        const candidates = item.candidates.length > 0 && !onlyCurrent ? `
+            <select onchange="chooseCandidate(${item.id}, this.value)" ${disabled}>
+                <option value="">Search results (${item.candidates.length})</option>
+                ${item.candidates.map((c, i) => `
+                    <option value="${i}" ${c.source === item.lyricsSource ? 'selected' : ''}>
+                        ${esc(c.title)} — ${esc(c.artist)} (${Math.round(c.duration || 0)}s)
+                    </option>`).join('')}
+            </select>` : '';
+
+        return `
+            <div class="form-group full-width">
+                <div class="lyrics-toolbar">
+                    <label for="lyrics_${item.id}">Lyrics</label>
+                    <button type="button" class="btn-small" onclick="pickLyricsFile(${item.id})"
+                            ${disabled || (working ? 'disabled' : '')}>
+                        ${item.readingFile ? 'Reading...' : 'Upload Lyrics'}
+                    </button>
+                    <button type="button" class="btn-small btn-secondary" onclick="findLyrics(${item.id})"
+                            title="Use this when the publisher did not provide lyrics"
+                            ${disabled || (working ? 'disabled' : '')}>
+                        ${item.searching ? 'Searching...' : 'Find Lyrics'}
+                    </button>
+                    ${candidates}
+                    <select onchange="getItem(${item.id}).language = this.value" title="Lyrics language" ${disabled}>
+                        ${languageOptions(item.language)}
+                    </select>
+                    <label class="checkbox">
+                        <input type="checkbox" onchange="setInstrumental(${item.id}, this.checked)"
+                               ${item.instrumental ? 'checked' : ''} ${disabled}>
+                        Instrumental
+                    </label>
+                </div>
+                <textarea id="lyrics_${item.id}" rows="8"
+                          oninput="editLyrics(${item.id}, this.value)"
+                          ${disabled || (item.instrumental ? 'disabled' : '')}
+                          placeholder="Upload lyrics file (.docx, .txt, .lrc) or paste the text here.">${'\n' + esc(item.lyrics)}</textarea>
+                ${item.lyricsNote ? `<div class="file-size">${esc(item.lyricsNote)}</div>` : ''}
+                ${item.lyricsSource ? `<div class="file-size">Source: ${esc(item.lyricsSource)}. Please check that the lyrics are correct.</div>` : ''}
+            </div>`;
+    }
+
     function renderFileList() {
-        if (selectedFiles.length === 0) {
+        if (items.length === 0) {
             fileListContainer.style.display = 'none';
             return;
         }
 
         fileListContainer.style.display = 'block';
-        document.getElementById('fileCount').textContent = selectedFiles.length;
+        document.getElementById('fileCount').textContent = items.length;
 
-        fileList.innerHTML = selectedFiles.map((item, index) => {
-            const statusClass = `status-${item.status}`;
-            const statusText = item.status === 'pending' ? 'Ready' :
-                             item.status === 'processing' ? 'Processing...' :
-                             item.status === 'success' ? 'Uploaded' :
-                             'Failed';
-            
-            const fileSize = (item.file.size / (1024 * 1024)).toFixed(2);
-            const disabled = item.status !== 'pending' ? 'disabled' : '';
-            
+        const statusTexts = { pending: 'Ready', processing: 'Processing...', success: 'Uploaded', error: 'Failed' };
+
+        fileList.innerHTML = items.map(item => {
+            const disabled = ['processing', 'success'].includes(item.status) ? 'disabled' : '';
+
             return `
                 <div class="file-item ${item.status}">
                     <div class="file-header">
                         <div class="file-basic-info">
-                            <div class="file-name">📄 ${item.file.name}</div>
-                            <div class="file-size">${fileSize} MB</div>
+                            <div class="file-name">${esc(item.name)}</div>
+                            <div class="file-size">${esc(item.detail)}</div>
                         </div>
                         <div class="file-actions">
                             ${item.status === 'processing' ? '<span class="spinner"></span>' : ''}
-                            <span class="status-badge ${statusClass}">${statusText}</span>
-                            ${item.status === 'pending' ? `<button class="btn-remove" onclick="removeFile(${index})">Remove</button>` : ''}
+                            <span class="status-badge status-${item.status}">${statusTexts[item.status]}</span>
+                            ${item.duplicate ? `<button class="btn-small" onclick="addAnyway(${item.id})">Add Anyway</button>` : ''}
+                            ${!disabled ? `<button class="btn-remove" onclick="removeItem(${item.id})">Remove</button>` : ''}
                         </div>
                     </div>
-                    
+
                     <div class="file-details">
                         <div class="form-group">
-                            <label for="songTitle_${index}">Song Title *</label>
-                            <input type="text" 
-                                   id="songTitle_${index}" 
-                                   value="${item.songTitle}" 
-                                   onchange="updateFileInfo(${index}, 'songTitle', this.value)"
+                            <label for="songTitle_${item.id}">Song Title *</label>
+                            <input type="text"
+                                   id="songTitle_${item.id}"
+                                   value="${esc(item.songTitle)}"
+                                   oninput="getItem(${item.id}).songTitle = this.value"
                                    ${disabled}
                                    placeholder="Enter song title">
                         </div>
                         <div class="form-group">
-                            <label for="artist_${index}">Artist</label>
-                            <input type="text" 
-                                   id="artist_${index}" 
-                                   value="${item.artist}" 
-                                   onchange="updateFileInfo(${index}, 'artist', this.value)"
+                            <label for="artist_${item.id}">Artist</label>
+                            <input type="text"
+                                   id="artist_${item.id}"
+                                   value="${esc(item.artist)}"
+                                   oninput="getItem(${item.id}).artist = this.value"
                                    ${disabled}
                                    placeholder="Enter artist or leave blank">
                         </div>
+                        ${item.status === 'success' ? '' : renderLyrics(item, disabled)}
                     </div>
-                    
-                    ${item.status === 'processing' ? '<div class="progress-bar"><div class="progress-fill" style="width: 100%; animation: pulse 1.5s ease-in-out infinite;"></div></div>' : ''}
-                    
-                    ${item.message ? `<div class="status-message ${item.status}">${item.message}</div>` : ''}
+
+                    ${item.status === 'processing' ? '<div class="progress-bar"><div class="progress-fill" style="width: 100%;"></div></div>' : ''}
+
+                    ${item.message ? `<div class="status-message ${item.status}">${esc(item.message)}</div>` : ''}
                 </div>
             `;
         }).join('');
     }
 
-    function updateFileInfo(index, field, value) {
-        selectedFiles[index][field] = value;
-    }
-
-    function removeFile(index) {
-        selectedFiles.splice(index, 1);
+    function removeItem(id) {
+        items = items.filter(i => i.id !== id);
         renderFileList();
     }
 
     function clearFiles() {
-        if (confirm('Are you sure you want to clear all files?')) {
-            selectedFiles = [];
+        if (busy) return;
+        if (confirm('Are you sure you want to clear all songs?')) {
+            items = [];
             renderFileList();
-            fileInput.value = '';
         }
     }
 
-    async function startUpload() {
-        if (selectedFiles.length === 0) return;
+    async function addAnyway(id) {
+        if (busy) return;
+        await uploadItems([getItem(id)], true);
+    }
 
-        const missingTitles = selectedFiles.filter(f => f.status === 'pending' && !f.songTitle.trim());
-        if (missingTitles.length > 0) {
-            showAlert('Please enter a song title for all files', 'error');
+    async function startUpload() {
+        // Failed songs are retried, duplicates need "Add Anyway"
+        const queue = items.filter(i => ['pending', 'error'].includes(i.status) && !i.duplicate);
+        if (busy || queue.length === 0) return;
+
+        if (queue.some(i => i.readingFile)) {
+            showAlert('A lyrics file is still being read. Try again in a moment.', 'error');
             return;
         }
 
+        if (queue.some(i => !i.songTitle.trim())) {
+            showAlert('Please enter a song title for all songs', 'error');
+            return;
+        }
+
+        await uploadItems(queue, false);
+    }
+
+    async function uploadItems(queue, allowDuplicate) {
+        busy = true;
         uploadBtn.disabled = true;
-        const defaultArtist = document.getElementById('defaultArtist').value.trim();
 
         let successCount = 0;
         let errorCount = 0;
 
-        for (let i = 0; i < selectedFiles.length; i++) {
-            const item = selectedFiles[i];
-            if (item.status !== 'pending') continue;
-
+        for (const [position, item] of queue.entries()) {
             item.status = 'processing';
-            document.getElementById('uploadBtnText').textContent = `Uploading ${i + 1} of ${selectedFiles.filter(f => f.status === 'pending' || f.status === 'processing').length}...`;
+            item.message = '';
+            item.duplicate = false;
+            document.getElementById('uploadBtnText').textContent = `Adding ${position + 1} of ${queue.length}...`;
             renderFileList();
 
             try {
-                const formData = new FormData();
-                formData.append('audio_file', item.file);
-                formData.append('song_title', item.songTitle.trim());
-                formData.append('artist', item.artist.trim() || defaultArtist);
-
-                const response = await fetch('{{ route("songs.store") }}', {
-                    method: 'POST',
-                    body: formData,
-                    headers: {
-                        'X-CSRF-TOKEN': '{{ csrf_token() }}',
-                        'Accept': 'application/json'
-                    }
-                });
-
-                const result = await response.json();
+                const { response, result } = await sendItem(item, allowDuplicate);
 
                 if (response.ok) {
                     item.status = 'success';
-                    item.message = result.message || 'Successfully uploaded!';
+                    item.message = (result.message || 'Successfully added!')
+                        + (result.data?.lyrics_saved ? ' Lyrics saved.' : ' No lyrics saved.');
                     successCount++;
                 } else {
                     item.status = 'error';
+                    item.duplicate = response.status === 409;
                     item.message = result.error || result.message || 'Upload failed';
                     errorCount++;
                 }
@@ -525,25 +883,57 @@
             renderFileList();
         }
 
+        busy = false;
         uploadBtn.disabled = false;
-        document.getElementById('uploadBtnText').textContent = 'Upload All Files';
-        
+        document.getElementById('uploadBtnText').textContent = 'Add All Songs';
+
         if (successCount > 0) {
-            showAlert(`✅ Successfully uploaded ${successCount} song(s)!`, 'success');
+            showAlert(`✅ Successfully added ${successCount} song(s)!`, 'success');
         }
         if (errorCount > 0) {
-            showAlert(`❌ ${errorCount} song(s) failed to upload`, 'error');
+            showAlert(`❌ ${errorCount} song(s) failed`, 'error');
         }
+    }
+
+    async function sendItem(item, allowDuplicate) {
+        const fields = {
+            song_title: item.songTitle.trim(),
+            artist: item.artist.trim() || document.getElementById('defaultArtist').value.trim(),
+            lyrics: item.instrumental ? '' : item.lyrics,
+            synced_lyrics: item.instrumental ? '' : item.syncedLyrics,
+            language: item.language,
+            instrumental: item.instrumental ? 1 : 0,
+            lyrics_source: item.lyricsSource,
+            allow_duplicate: allowDuplicate ? 1 : 0
+        };
+
+        if (item.url) {
+            return postJson('{{ route("songs.youtube.store") }}', { url: item.url, ...fields });
+        }
+
+        const formData = new FormData();
+        formData.append('audio_file', item.file);
+        Object.entries(fields).forEach(([key, value]) => formData.append(key, value));
+
+        const response = await fetch('{{ route("songs.store") }}', {
+            method: 'POST',
+            body: formData,
+            headers: {
+                'X-CSRF-TOKEN': csrfToken,
+                'Accept': 'application/json'
+            }
+        });
+        return { response, result: await response.json() };
     }
 
     function showAlert(message, type) {
         const alertDiv = document.createElement('div');
         alertDiv.className = `alert alert-${type}`;
         alertDiv.textContent = message;
-        
+
         const container = document.getElementById('alertContainer');
         container.appendChild(alertDiv);
-        
+
         setTimeout(() => alertDiv.remove(), 5000);
     }
 </script>

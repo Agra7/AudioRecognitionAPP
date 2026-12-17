@@ -25,6 +25,12 @@ Route::get('/', function () {
 
 Route::get('/songs/upload', [SongController::class, 'showUploadForm'])->name('songs.upload');
 Route::post('/songs/upload', [SongController::class, 'uploadSong'])->name('songs.store');
+Route::post('/songs/youtube/info', [SongController::class, 'youtubeInfo'])->name('songs.youtube.info');
+Route::post('/songs/youtube', [SongController::class, 'storeFromYouTube'])->name('songs.youtube.store');
+Route::get('/songs/lyrics/search', [SongController::class, 'searchLyrics'])->name('songs.lyrics.search');
+Route::post('/songs/lyrics/file', [SongController::class, 'readLyricsFile'])->name('songs.lyrics.file');
+Route::get('/songs/{songId}/lyrics', [SongController::class, 'editLyrics'])->name('songs.lyrics.edit');
+Route::put('/songs/{songId}/lyrics', [SongController::class, 'updateLyrics'])->name('songs.lyrics.update');
 Route::get('/songs', [SongController::class, 'index'])->name('songs.index');
 Route::get('/songs/list', [SongController::class, 'listSongs'])->name('songs.list');
 Route::delete('/songs/delete/{songId}', [SongController::class, 'deleteSong'])->name('songs.delete');

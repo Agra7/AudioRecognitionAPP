@@ -166,6 +166,22 @@
             </div>
         </div>
 
+        <!-- Detection options: used for both YouTube links and uploaded files -->
+        <div class="flex flex-wrap items-center gap-x-8 gap-y-3 mb-2 text-sm text-gray-300">
+            <label class="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" id="detectLyrics" checked class="bg-gray-900 border-gray-600 rounded focus:ring-blue-600">
+                Detect lyrics
+            </label>
+            <label class="flex items-center gap-2">
+                Song language
+                <select id="lyricsLanguage" class="bg-gray-800 border border-gray-600 text-white text-sm rounded-lg py-1.5">
+                    <option value="id">Indonesian</option>
+                    <option value="en">English</option>
+                    <option value="both">Indonesian + English (slower)</option>
+                </select>
+            </label>
+        </div>
+
         <div class="grid grid-cols-1 md:grid-cols-2 gap-6 w-full">
             <div class="col-span-1 aspect-video bg-black rounded-lg overflow-hidden">
                 <div id="dragArea" class="drag-area w-full h-full">
@@ -198,6 +214,7 @@
                 <button type="button" id="saveAllBtn"
                     class="text-white bg-blue-700 hover:bg-blue-800 font-medium rounded-lg text-sm px-5 py-2.5">Save
                     All</button>
+                <div id="lyric-results" class="hidden max-h-[45vh] overflow-y-auto bg-black rounded-lg p-6 text-sm text-white"></div>
             </div>
         </div>
 
@@ -309,6 +326,7 @@
             const returnToUploadBtn = document.getElementById('returnToUploadBtn');
             let currentProcessData = null;
             let currentSongResults = [];
+            let currentLyricSongs = []; // songs found by lyrics only
             let currentStatusFilter = 'all';
 
             function adjustSongResultsHeight() {
@@ -659,6 +677,19 @@
                 rows.forEach(r => tbody.appendChild(r));
             }
 
+            function queuedStatus(videosAhead) {
+                if (videosAhead === undefined || videosAhead === null) return 'Queued';
+                if (videosAhead === 0) return 'Starting soon';
+
+                const videos = videosAhead === 1 ? '1 video' : `${videosAhead} videos`;
+                return `
+                    <div title="${videos} will be processed before this one">
+                        Queued
+                        <div class="text-xs text-gray-400">${videosAhead} ahead</div>
+                    </div>
+                `;
+            }
+
             function createTableRow(data) {
                 const newRow = document.createElement('tr');
                 newRow.className = 'bg-black';
@@ -708,6 +739,9 @@
                                 style="background-color: ${color}; width: ${progress}%"></div>
                         `;
                     }
+                } else if (data.status === 'Queued') {
+                    statusColorClass = 'text-gray-300';
+                    statusContent = queuedStatus(data.videosAhead);
                 } else if (data.status === 'Processing') {
                     statusColorClass = 'text-yellow-400';
                     const progress = data.processingProgress || 0;
@@ -741,7 +775,7 @@
                 const isLoadDisabled = (data.status !== 'Completed' && data.status !== 'Saved') || data.totalSongs == 0;
                 const loadClasses = isLoadDisabled ? 'text-gray-500' : 'hover:bg-gray-600 hover:text-white';
                 
-                const isProcessing = (data.status === 'Processing' || data.status === 'Uploading' || data.status === 'Downloading');
+                const isProcessing = ['Queued', 'Processing', 'Uploading', 'Downloading'].includes(data.status);
                 const actionButtonText = isProcessing ? 'Cancel' : 'Delete';
                 const actionButtonClass = isProcessing ? 'cancel-btn' : 'delete-btn';
                 const actionButtonColor = isProcessing ? 'text-yellow-500 hover:text-yellow-400' : 'text-red-500 hover:text-red-400';
@@ -804,10 +838,25 @@
                 }
             });
 
+            const detectLyrics = document.getElementById('detectLyrics');
+            const lyricsLanguage = document.getElementById('lyricsLanguage');
+
+            detectLyrics.addEventListener('change', () => {
+                lyricsLanguage.disabled = !detectLyrics.checked;
+            });
+
+            function getDetectionOptions() {
+                return {
+                    detect_lyrics: detectLyrics.checked ? 1 : 0,
+                    lyrics_language: lyricsLanguage.value
+                };
+            }
+
             async function handleFileUpload(file) {
                 const startTime = formatDateTime(new Date());
                 const formData = new FormData();
                 formData.append('video', file);
+                Object.entries(getDetectionOptions()).forEach(([key, value]) => formData.append(key, value));
                 const tempJobId = 'temp_' + Date.now();
 
                 try {
@@ -861,11 +910,10 @@
                                     console.log('Updating job ID in localStorage...');
                                     updateJobIdInLocalStorage(tempJobId, realJobId);
                                     
-                                    // Update row status to Processing
-                                    console.log('Updating row to Processing status...');
+                                    // The video waits in the queue until a worker picks it up
                                     const processingData = {
                                         id: realJobId,
-                                        status: 'Processing',
+                                        status: 'Queued',
                                         uploadProgress: 100,
                                         original_filename: data.original_filename
                                     };
@@ -989,6 +1037,7 @@
             async function checkAllProcessingJobs() {
                 const allJobs = JSON.parse(localStorage.getItem('videoProcessingData')) || [];
                 const processingJobs = allJobs.filter(job => 
+                    job.status === 'Queued' || 
                     job.status === 'Processing' || 
                     job.status === 'Downloading' || 
                     job.status === 'Uploading'
@@ -1037,14 +1086,17 @@
                                 continue;
                             }
                             
+                            if (progressData.status === 'queued') {
+                                const updates = { status: 'Queued', videosAhead: progressData.videos_ahead };
+                                updateRowInDOM(job.id, updates);
+                                updateLocalStorage(job.id, updates);
+                                continue;
+                            }
+
                             if (progressData.progress !== undefined) {
-                                updateRowInDOM(job.id, {
-                                    status: 'Processing',
-                                    processingProgress: progressData.progress
-                                });
-                                updateLocalStorage(job.id, {
-                                    processingProgress: progressData.progress
-                                });
+                                const updates = { status: 'Processing', processingProgress: progressData.progress };
+                                updateRowInDOM(job.id, updates);
+                                updateLocalStorage(job.id, updates);
                             }
                         }
                         
@@ -1137,7 +1189,7 @@
                                             originalResults : 
                                             Object.values(originalResults).filter(item => item && item.song);
                                         
-                                        resultsArray.forEach(song => {
+                                        [...resultsArray, ...getLyricOnlySongs(updatedJobData.lyric_results, resultsArray)].forEach(song => {
                                             if (song.position) {
                                                 const timeParts = song.position.split(' - ');
                                                 if (timeParts.length === 2) {
@@ -1333,6 +1385,10 @@
                         
                         progressBar.style.backgroundColor = color;
                         progressBar.style.width = `${progress}%`;
+                    } else if (updates.status === 'Queued') {
+                        statusColorClass = 'text-gray-300';
+                        statusContent = queuedStatus(updates.videosAhead);
+                        targetRow.querySelector('.upload-progress-bar')?.remove();
                     } else if (updates.status === 'Processing') {
                         statusColorClass = 'text-yellow-400';
                         const progress = updates.processingProgress || 0;
@@ -1406,7 +1462,7 @@
                     // Update Cancel/Delete button
                     const actionBtn = actionCell.querySelector('.cancel-btn, .delete-btn');
                     if (actionBtn) {
-                        const isProcessing = (updates.status === 'Processing' || updates.status === 'Uploading');
+                        const isProcessing = ['Queued', 'Processing', 'Uploading'].includes(updates.status);
                         
                         if (isProcessing) {
                             actionBtn.className = 'cancel-btn block w-full px-1 py-1 text-center text-yellow-500 hover:text-yellow-400 hover:bg-gray-600';
@@ -1466,7 +1522,113 @@
                 return `${paddedMinutes}:${paddedSeconds}`;
             }
 
-            function displaySongResults(results) {
+            function escapeHtml(text) {
+                const element = document.createElement('div');
+                element.textContent = text ?? '';
+                return element.innerHTML;
+            }
+
+            function positionToRange(position) {
+                const [start, end] = (position || '').split(' - ').map(timeToSeconds);
+                return { start: start || 0, end: end || 0 };
+            }
+
+            // True when a fingerprint result and a lyric result are the same song at about the same time
+            function isSameDetection(fingerprint, lyric) {
+                const titles = [lyric.song, ...(lyric.versions || [])];
+                if (!titles.includes(fingerprint.song)) return false;
+
+                const a = positionToRange(fingerprint.position);
+                const b = positionToRange(lyric.position);
+                const tolerance = 30;
+                return a.start <= b.end + tolerance && b.start <= a.end + tolerance;
+            }
+
+            // Saved songs that came from lyrics have confidence 0; fingerprint scores start at 100
+            function isFromLyrics(song) {
+                return song.confidence !== undefined && Number(song.confidence) === 0;
+            }
+
+            function getLyricOnlySongs(lyricResults, songs) {
+                return (lyricResults?.results || []).filter(item => !(songs || []).some(song => isSameDetection(song, item)));
+            }
+
+            function badge(text, color) {
+                return `<span class="inline-block px-2 py-0.5 rounded text-xs whitespace-nowrap ${color}">${text}</span>`;
+            }
+
+            function renderLyricResults(lyricResults, fingerprintResults) {
+                const section = document.getElementById('lyric-results');
+                section.innerHTML = '';
+                section.classList.toggle('hidden', !lyricResults);
+                currentLyricSongs = getLyricOnlySongs(lyricResults, fingerprintResults);
+                if (!lyricResults) return; // job was processed without lyric detection
+
+                const languages = { id: 'Indonesian', en: 'English', both: 'Indonesian + English' };
+
+                const details = [languages[lyricResults.language]];
+                let html = `<h3 class="font-medium mb-2">Lyrics <span class="text-xs text-gray-400">(${details.join(', ')})</span></h3>`;
+
+                if (lyricResults.status === 'failed') {
+                    html += `<p class="text-red-400">Lyric detection failed: ${escapeHtml(lyricResults.error)}</p>`;
+                } else if (!lyricResults.results.length) {
+                    html += `<p class="text-gray-400">No stored lyrics were heard in this video (${lyricResults.songs_with_lyrics} songs with lyrics checked).</p>`;
+                } else {
+                    const rows = lyricResults.results.map(item => {
+                        const range = item.position.split(' - ');
+                        const alsoFingerprint = (fingerprintResults || []).some(song => isSameDetection(song, item) && !isFromLyrics(song));
+                        const index = currentLyricSongs.indexOf(item);
+                        const checkbox = index < 0 ? ''
+                            : `<input type="checkbox" data-index="${index}" class="bg-gray-900 border-gray-600 rounded lyric-checkbox focus:ring-blue-600">`;
+                        const versions = (item.versions || []).length
+                            ? `<div class="text-xs text-gray-400">Same lyrics: ${item.versions.map(escapeHtml).join('; ')}</div>` : '';
+                        return `
+                            <tr class="border-b border-gray-800">
+                                <td class="py-3 pr-3">${checkbox}</td>
+                                <td class="py-3 pr-4 text-xs font-medium"><div>${escapeHtml(item.song)}</div>${versions}</td>
+                                <td class="py-3 px-2 text-xs">${range[0]}</td>
+                                <td class="py-3 px-2 text-xs">${range[1]}</td>
+                                <td class="py-3 px-2 text-xs whitespace-nowrap">${item.lines_matched} of ${item.lines_total}</td>
+                                <td class="py-3 px-2 space-y-1">
+                                    ${item.status === 'match' ? badge('Match', 'bg-green-900 text-green-300') : badge('Please check', 'bg-yellow-900 text-yellow-300')}
+                                    ${alsoFingerprint ? badge('Also by fingerprint', 'bg-blue-900 text-blue-300') : badge('Lyrics only', 'bg-gray-700 text-gray-300')}
+                                </td>
+                            </tr>`;
+                    }).join('');
+
+                    html += `
+                        <table class="w-full text-left">
+                            <thead class="text-xs text-gray-400">
+                                <tr>
+                                    <th class="py-2 pr-3"></th>
+                                    <th class="py-2 pr-4">Song Title</th>
+                                    <th class="py-2 px-2">Start</th>
+                                    <th class="py-2 px-2">End</th>
+                                    <th class="py-2 px-2">Lines heard</th>
+                                    <th class="py-2 px-2">Result</th>
+                                </tr>
+                            </thead>
+                            <tbody>${rows}</tbody>
+                        </table>`;
+                    if (currentLyricSongs.length) {
+                        html += `<p class="mt-2 text-xs text-gray-400">Tick the songs that only lyrics found to include them in Save All.</p>`;
+                    }
+                }
+
+                (lyricResults.transcripts || []).forEach(transcript => {
+                    const lines = transcript.segments.map(segment =>
+                        `<div><span class="text-gray-500">${formatTimeMMSS(segment.start)}</span> ${escapeHtml(segment.text)}</div>`).join('');
+                    html += `
+                        <details class="mt-3 text-xs text-gray-300">
+                            <summary class="cursor-pointer text-gray-400">What was heard (${languages[transcript.language]})</summary>
+                            <div class="mt-2 space-y-0.5">${lines || 'No words heard.'}</div>
+                        </details>`;
+                });
+
+                section.innerHTML = html;
+            }
+
+            function displaySongResults(results, lyricResults = null) {
                 currentSongResults = results;
                 const songResultsContainer = document.getElementById('song-results');
                 songResultsContainer.innerHTML = '';
@@ -1530,6 +1692,7 @@
                             <td scope="row" class="py-4 px-6 font-medium whitespace-nowrap text-xs">
                                 <div>${song.song || (song.szsongtitle ? song.szsongtitle : 'Unknown Song')}</div>
                                 <div class="text-xs text-gray-400">${artistName}</div>
+                                ${(lyricResults?.results || []).some(item => isSameDetection(song, item)) ? (isFromLyrics(song) ? badge('By lyrics', 'bg-gray-700 text-gray-300') : badge('Also by lyrics', 'bg-blue-900 text-blue-300')) : ''}
                             </td>
                             <td class="py-4 px-6 text-xs">${startTime || 'N/A'}</td>
                             <td class="py-4 px-6 text-xs">${endTime || 'N/A'}</td>
@@ -1563,8 +1726,10 @@
                     });
 
                 } else {
-                    songResultsContainer.innerHTML = `<p class="text-gray-400 text-center">No songs were recognized in this video.</p>`;
+                    songResultsContainer.innerHTML = `<p class="text-gray-400 text-center">No songs were recognized in this video${lyricResults ? ' by fingerprint' : ''}.</p>`;
                 }
+
+                renderLyricResults(lyricResults, results);
             }
 
             function formatTimeMMSS(totalSeconds) {
@@ -1586,6 +1751,7 @@
                 mainVideo.pause();
                 mainVideo.src = ''; 
                 dragArea.classList.remove('hidden');
+                renderLyricResults(null);
                 songResults.innerHTML = `<p class="text-gray-400 text-center">Song recognition results will appear here...</p>`;
                 urlInput.value = '';
                 currentProcessData = null;
@@ -1617,7 +1783,7 @@
                             'Accept': 'application/json',
                             'Content-Type': 'application/json',
                         },
-                        body: JSON.stringify({ url: youtubeUrl }),
+                        body: JSON.stringify({ url: youtubeUrl, ...getDetectionOptions() }),
                     });
 
                     if (!response.ok) {
@@ -1633,11 +1799,11 @@
                         const rowData = {
                             id: jobId,
                             fileName: 'YouTube Video',
-                            totalSongs: 'Processing...',
-                            totalDuration: 'Processing...',
+                            totalSongs: '-',
+                            totalDuration: '-',
                             startTime: startTime,
-                            endTime: 'Processing...',
-                            status: 'Processing'
+                            endTime: '-',
+                            status: 'Queued'
                         };
 
                         if (existingRow) {
@@ -1667,6 +1833,7 @@
                 urlInput.value = '';
                 mainVideo.src = '';
                 mainVideo.parentElement.classList.add('hidden');
+                renderLyricResults(null);
                 songResults.innerHTML = `<p class="text-gray-400 text-center">Song recognition results will appear here...</p>`;
                 currentProcessData = null;
             });
@@ -1678,7 +1845,7 @@
                     return;
                 }
 
-                const checkedBoxes = document.querySelectorAll('.song-checkbox:checked');
+                const checkedBoxes = document.querySelectorAll('.song-checkbox:checked, .lyric-checkbox:checked');
 
                 if (checkedBoxes.length === 0) {
                     alert('Please select at least one song to save.');
@@ -1691,7 +1858,9 @@
                 
                 checkedBoxes.forEach(checkbox => {
                     const index = parseInt(checkbox.getAttribute('data-index'));
-                    const song = currentSongResults[index];
+                    const song = checkbox.classList.contains('lyric-checkbox')
+                        ? { song: currentLyricSongs[index].song, position: currentLyricSongs[index].position, confidence: 0 }
+                        : currentSongResults[index];
                     if (song) {
                         selectedSongs.push(song);
                         
@@ -1705,6 +1874,9 @@
                         }
                     }
                 });
+
+                // Keep the cue sheet in the order the songs are heard
+                selectedSongs.sort((a, b) => positionToRange(a.position).start - positionToRange(b.position).start);
 
                 // Get the original filename and create a saved version
                 const originalJobId = currentProcessData.jobId || currentProcessData.id;
@@ -2076,7 +2248,7 @@
                 currentSongResults = results || [];
                 console.log('Set currentSongResults:', currentSongResults.length, 'songs');
 
-                displaySongResults(currentSongResults);
+                displaySongResults(currentSongResults, data.lyric_results);
 
                 // Ensure song-results area is sized appropriately after rendering
                 adjustSongResultsHeight();

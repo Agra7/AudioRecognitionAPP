@@ -19,11 +19,24 @@ use Illuminate\Support\Facades\Cache;
 
 class VideoController extends Controller
 {
+    private const DETECTION_RULES = [
+        'detect_lyrics' => 'sometimes|boolean',
+        'lyrics_language' => 'sometimes|in:id,en,both',
+    ];
+
+    private function detectionOptions(Request $request): array
+    {
+        return [
+            'detect_lyrics' => $request->boolean('detect_lyrics'),
+            'lyrics_language' => $request->input('lyrics_language', 'id'),
+        ];
+    }
+
     public function processVideo(Request $request)
     {
         $request->validate([
             'video' => 'required|file|mimes:mp4,mov,mkv|max:500000',
-        ]);
+        ] + self::DETECTION_RULES);
 
         try {
             $videoFile = $request->file('video');
@@ -51,8 +64,8 @@ class VideoController extends Controller
             ]);
 
             // Dispatch the job
-            $job = new ProcessVideoJob($jobRecord->id, $diskFilename, 'upload');
-            dispatch($job);
+            $job = new ProcessVideoJob($jobRecord->id, $diskFilename, 'upload', null, $this->detectionOptions($request));
+            $jobRecord->enqueue($job);
 
             return response()->json([
                 'success' => true,
@@ -71,7 +84,7 @@ class VideoController extends Controller
     {
         $request->validate([
             'url' => 'required|url'
-        ]);
+        ] + self::DETECTION_RULES);
 
         try {
             $url = $request->input('url');
@@ -100,8 +113,8 @@ class VideoController extends Controller
                 'results' => null
             ]);
 
-            $job = new ProcessVideoJob($jobRecord->id, $diskFilename, 'youtube', $url);
-            dispatch($job);
+            $job = new ProcessVideoJob($jobRecord->id, $diskFilename, 'youtube', $url, $this->detectionOptions($request));
+            $jobRecord->enqueue($job);
 
             return response()->json([
                 'success' => true,
@@ -458,7 +471,7 @@ class VideoController extends Controller
                 $recognizedSongs = array_values($recognizedSongs);
             }
             
-            $totalSongs = count($recognizedSongs);
+            $totalSongs = count($recognizedSongs) + count($job->lyricOnlySongs($recognizedSongs));
             Log::info("Total songs recognized: {$totalSongs}");
 
             // Check if cuesheet exists
@@ -597,6 +610,7 @@ class VideoController extends Controller
                 $endSeconds = $this->timeStringToSeconds($endTimeStr);
                 $durationSeconds = $endSeconds - $startSeconds;
 
+                // Fingerprint scores start at 100; 0 marks a song found by its lyrics only
                 $confidence = $song['confidence'] ?? 0;
 
                 $songId = $this->generateOrLookupSongId($actualTitle, $artistName);
@@ -796,6 +810,15 @@ class VideoController extends Controller
                 ], 404);
             }
             
+            if ($job->status === 'queued') {
+                return response()->json([
+                    'status' => 'queued',
+                    'message' => 'Waiting in queue',
+                    'percentage' => 0,
+                    'videos_ahead' => $job->videosAhead()
+                ]);
+            }
+
             $results = $job->results;
             
             if (is_string($results)) {
@@ -886,6 +909,7 @@ class VideoController extends Controller
             }
             
             $job->update(['status' => 'cancelled']);
+            $job->removeFromQueue();
             Cache::forget("job_progress_{$jobId}");
             
             return response()->json([
@@ -979,6 +1003,7 @@ class VideoController extends Controller
             Log::info("Generated video URL: {$videoUrl}");
 
             return response()->json([
+                'lyric_results' => $job?->lyric_results,
                 'filename' => $file->szfilename,  // Display name (with "Saved")
                 'disk_filename' => $diskFilename, // Actual disk filename for streaming
                 'results' => $results,

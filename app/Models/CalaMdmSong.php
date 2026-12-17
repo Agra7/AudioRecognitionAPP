@@ -29,9 +29,14 @@ class CalaMdmSong extends Model
         'dtmupdated' => 'date',
     ];
 
+    public function lyric()
+    {
+        return $this->hasOne(CalaMdmSongLyric::class, 'szsongid', 'szsongid');
+    }
+
     // Scope for active songs only
     public function scopeActive($query)
     {
-        return $query->where('bactive', true);
+        return $query->whereRaw('bactive = true'); // PostgreSQL rejects "bactive = 1"
     }
 }

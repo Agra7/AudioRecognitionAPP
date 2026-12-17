@@ -17,19 +17,22 @@ class ProcessVideoJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    public $timeout = 600;
+    // Long videos can take well over 10 minutes without a GPU
+    public $timeout = 7200;
 
     protected $jobRecordId;
     protected $filename;
     protected $source;
     protected $url;
+    protected $options = [];
 
-    public function __construct(int $jobRecordId, string $filename, string $source, ?string $url = null)
+    public function __construct(int $jobRecordId, string $filename, string $source, ?string $url = null, array $options = [])
     {
         $this->jobRecordId = $jobRecordId;
         $this->filename = $filename;
         $this->source = $source;
         $this->url = $url;
+        $this->options = $options;
     }
 
     public function handle()
@@ -98,6 +101,22 @@ class ProcessVideoJob implements ShouldQueue
             $mp3Filename = basename($mp3Path);
             $this->updateProgress($jobRecord, 50, 'Sending to recognition service...');
             $flaskResults = $this->sendToFlaskApi($mp3Path, $mp3Filename);
+
+            if ($this->options['detect_lyrics'] ?? false) {
+                if ($this->isJobCancelled($jobRecord)) {
+                    unlink($mp3Path);
+                    return;
+                }
+
+                $this->updateProgress($jobRecord, 70, 'Detecting lyrics...');
+                $jobRecord->update(['lyric_results' => $this->detectLyrics($mp3Path)]);
+
+                if ($this->isJobCancelled($jobRecord)) {
+                    unlink($mp3Path);
+                    return;
+                }
+            }
+
             $this->updateProgress($jobRecord, 90, 'Processing recognition results...');
 
             if (file_exists($mp3Path)) {
@@ -126,6 +145,9 @@ class ProcessVideoJob implements ShouldQueue
             $this->updateProgress($jobRecord, 100, 'Processing complete!');
 
         } catch (\Exception $e) {
+            if (isset($mp3Path) && file_exists($mp3Path)) {
+                unlink($mp3Path);
+            }
             Log::error("Video processing job failed: " . $e->getMessage());
             $jobRecord->update(['status' => 'failed']);
             $this->fail($e);
@@ -228,7 +250,7 @@ class ProcessVideoJob implements ShouldQueue
 
     private function sendToFlaskApi($mp3Path, $mp3Filename)
     {
-        $flaskUrl = 'http://localhost:5000/recognize';
+        $flaskUrl = config('services.audio_api.url') . '/recognize';
 
         $response = Http::timeout(600)->attach(
             'audio_file',
@@ -248,6 +270,42 @@ class ProcessVideoJob implements ShouldQueue
         return $response->json();
     }
     
+    /**
+     * Lyric detection is an addition: when it fails, the fingerprint result is still kept.
+     */
+    private function detectLyrics($mp3Path)
+    {
+        $used = [
+            'language' => $this->options['lyrics_language'] ?? 'id',
+        ];
+
+        $audio = fopen($mp3Path, 'r');
+
+        try {
+            $response = Http::timeout($this->timeout)
+                ->attach('audio_file', $audio, basename($mp3Path))
+                ->post(config('services.audio_api.url') . '/recognize_lyrics', ['language' => $used['language']]);
+
+            if ($response->failed()) {
+                throw new \Exception($response->json('detail') ?? $response->body());
+            }
+
+            return $used + ['status' => 'completed'] + $response->json();
+        } catch (\Exception $e) {
+            Log::error("Lyric detection failed for job {$this->jobRecordId}: " . $e->getMessage());
+            return $used + ['status' => 'failed', 'error' => $e->getMessage()];
+        } finally {
+            $this->closeFile($audio);
+        }
+    }
+
+    private function closeFile($file)
+    {
+        if (is_resource($file)) {
+            fclose($file);
+        }
+    }
+
     protected function isJobCancelled($jobRecord)
     {
         $jobRecord->refresh();

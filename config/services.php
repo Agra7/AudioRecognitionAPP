@@ -28,6 +28,16 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    'audio_api' => [
+        'url' => env('AUDIO_API_URL', 'http://localhost:5000'),
+    ],
+
+    'youtube' => [
+        'yt_dlp_path' => env('YT_DLP_PATH', 'yt-dlp'),
+        'ffmpeg_path' => env('FFMPEG_PATH', 'ffmpeg'),
+        'deno_path' => env('DENO_PATH'), // optional, only when deno is not on PATH
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),
