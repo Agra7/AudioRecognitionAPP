@@ -198,8 +198,8 @@ class ProcessVideoJob implements ShouldQueue
         }
 
         $outputPath = $downloadDir . DIRECTORY_SEPARATOR . $filename;
-        $ytDlpPath = env('YT_DLP_PATH', 'yt-dlp');
-        $ffmpegPath = env('FFMPEG_PATH', 'ffmpeg');
+        $ytDlpPath = config('services.youtube.yt_dlp_path');
+        $ffmpegPath = config('services.youtube.ffmpeg_path');
 
         // Optimization:
         // 1. -N 4: Multi-threaded fragment downloading (4 concurrent connections)
@@ -245,8 +245,8 @@ class ProcessVideoJob implements ShouldQueue
         $mp3Filename = pathinfo($videoPath, PATHINFO_FILENAME) . '.mp3';
         $fullMp3Path = $audioDir . $mp3Filename;
 
-        // Get FFmpeg path from environment or use default
-        $ffmpegPath = env('FFMPEG_PATH', 'ffmpeg');
+        // FFmpeg path from .env (FFMPEG_PATH), read through config so it also works with config:cache
+        $ffmpegPath = config('services.youtube.ffmpeg_path');
         $command = escapeshellarg($ffmpegPath) . " -y -threads 0 -i " . escapeshellarg($videoPath) . " -vn -ar 44100 -ac 2 -b:a 192k " . escapeshellarg($fullMp3Path) . " 2>&1";
 
         exec($command, $output, $returnCode);

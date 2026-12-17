@@ -14,8 +14,6 @@ use Illuminate\Http\Client\Response;
 
 class SongController extends Controller
 {
-    private $pythonApiUrl = 'http://127.0.0.1:5000';
-    
     /**
      * Show the upload form
      */
@@ -196,7 +194,7 @@ class SongController extends Controller
         ]);
 
         try {
-            $response = Http::timeout(60)->get($this->pythonApiUrl . '/lyrics/search', array_filter($data));
+            $response = Http::timeout(60)->get(config('services.audio_api.url') . '/lyrics/search', array_filter($data));
 
             if (!$response->successful()) {
                 return response()->json([
@@ -288,7 +286,7 @@ class SongController extends Controller
     {
         return Http::timeout(300) // 5 minute timeout for large files
             ->attach('audio_file', file_get_contents($path), $filename)
-            ->post($this->pythonApiUrl . '/add_song', [
+            ->post(config('services.audio_api.url') . '/add_song', [
                 'song_title' => $request->input('song_title'),
                 'artist' => $request->input('artist') ?? '',
                 'lyrics' => $request->input('lyrics') ?? '',

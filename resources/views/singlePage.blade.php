@@ -3,6 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>Sound Detection</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <style>
@@ -558,8 +559,12 @@
             formData.append('mode', 'single');
 
             try {
-                const response = await fetch('http://127.0.0.1:5000/recognize', {
-                    method: 'POST', 
+                const response = await fetch("{{ route('single.recognize') }}", {
+                    method: 'POST',
+                    headers: {
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
+                        'Accept': 'application/json',
+                    },
                     body: formData,
                 });
                 const data = await response.json();

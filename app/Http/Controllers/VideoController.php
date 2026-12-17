@@ -38,7 +38,7 @@ class VideoController extends Controller
     public function processVideo(Request $request)
     {
         $request->validate([
-            'video' => 'required|file|mimes:mp4,mov,mkv|max:500000',
+            'video' => 'required|file|mimes:mp4,mov,mkv|max:' . (config('services.uploads.video_max_mb') * 1024),
         ] + self::DETECTION_RULES);
 
         try {
@@ -139,6 +139,31 @@ class VideoController extends Controller
         }
     }
 
+    /**
+     * Microphone page: pass a short recording on to AudioAPI. The browser cannot call
+     * AudioAPI itself, because AudioAPI only listens on the server.
+     */
+    public function recognizeClip(Request $request)
+    {
+        $request->validate([
+            'audio_file' => 'required|file|max:25600', // 25 MB, far more than a few minutes of recording
+        ]);
+
+        $file = $request->file('audio_file');
+        $extension = preg_replace('/[^a-z0-9]/', '', strtolower($file->getClientOriginalExtension())) ?: 'webm';
+
+        try {
+            $response = Http::timeout(60)
+                ->attach('audio_file', file_get_contents($file->getRealPath()), 'recording.' . $extension)
+                ->post(config('services.audio_api.url') . '/recognize', ['mode' => 'single']);
+        } catch (Exception $e) {
+            Log::warning('Microphone recognition failed: ' . $e->getMessage());
+            return response()->json(['results' => [], 'detail' => 'AudioAPI is not reachable'], 502);
+        }
+
+        return response()->json($response->json() ?? ['results' => []], $response->status());
+    }
+
     public function checkStatus($jobId)
     {
         try {
@@ -190,27 +215,6 @@ class VideoController extends Controller
         }
     }
 
-
-    /**
-     * 🛠️ HELPER: Processes a local video file (converts to MP3, sends for recognition).
-     */
-    private function processDownloadedVideo($videoPath)
-    {
-        // Convert the video to an MP3 file
-        $mp3Path = $this->convertToMp3($videoPath);
-        $mp3Filename = basename($mp3Path);
-
-        // Send the new MP3 to the Flask API for recognition
-        $flaskResults = $this->sendToFlaskApi($mp3Path, $mp3Filename);
-
-        // Clean up the temporary MP3 file
-        if (file_exists($mp3Path)) {
-            unlink($mp3Path);
-        }
-
-        // Return only the recognition results
-        return $flaskResults['results'] ?? [];
-    }
 
     /**
      * Streams the stored video file to the browser.
@@ -287,58 +291,6 @@ class VideoController extends Controller
             'Accept-Ranges' => 'bytes',
             'Cache-Control' => 'no-cache, must-revalidate',
         ]);
-    }
-
-    /**
-     * 🛠️ HELPER: Converts a video file to an MP3.
-     * (This is your existing logic, slightly cleaned up for robustness)
-     */
-    private function convertToMp3($videoPath)
-    {
-        $audioDirRelativePath = implode(DIRECTORY_SEPARATOR, ['app', 'private', 'public', 'audio']);
-        $audioDir = storage_path($audioDirRelativePath) . DIRECTORY_SEPARATOR;
-        if (!is_dir($audioDir)) {
-            mkdir($audioDir, 0755, true);
-        }
-
-        $mp3Filename = pathinfo($videoPath, PATHINFO_FILENAME) . '.mp3';
-        $fullMp3Path = $audioDir . $mp3Filename;
-
-        $command = "ffmpeg -y -i " . escapeshellarg($videoPath) . " -vn -ar 44100 -ac 2 -b:a 192k " . escapeshellarg($fullMp3Path) . " 2>&1";
-
-        exec($command, $output, $returnCode);
-
-        if ($returnCode !== 0 || !file_exists($fullMp3Path)) {
-            throw new Exception("FFmpeg conversion failed: " . implode("\n", $output));
-        }
-
-        return $fullMp3Path;
-    }
-
-    /**
-     * 🛠️ HELPER: Sends an MP3 file to the Flask API for song recognition.
-     * (This is your existing logic, unchanged)
-     */
-    private function sendToFlaskApi($mp3Path, $mp3Filename)
-    {
-        $flaskUrl = 'http://localhost:5000/recognize';
-
-        $response = Http::timeout(300)->attach(
-            'audio_file',
-            file_get_contents($mp3Path),
-            $mp3Filename
-        )->post($flaskUrl, [
-                    'mode' => 'multiple',
-                    'segment_duration' => 20,
-                    'min_confidence' => 100,
-                    'overlap' => 3
-                ]);
-
-        if ($response->failed()) {
-            throw new Exception('Flask API request failed: ' . $response->body());
-        }
-
-        return $response->json();
     }
 
     public function show($id)
@@ -853,31 +805,6 @@ class VideoController extends Controller
     }
 
 
-    // Optional: Receive progress updates from Flask
-    public function updateProgressFromFlask(Request $request, $jobId)
-    {
-        $progressKey = "job_progress_{$jobId}";
-        
-        $progressData = [
-            'message' => $request->input('message'),
-            'percentage' => $request->input('percentage'),
-            'details' => $request->input('details', []),
-            'timestamp' => now()->toIso8601String()
-        ];
-        
-        Cache::put($progressKey, $progressData, now()->addMinutes(30));
-        
-        // Also update job record
-        $job = VideoProcessingJob::find($jobId);
-        if ($job) {
-            $currentData = is_string($job->results) ? json_decode($job->results, true) : ($job->results ?? []);
-            $currentData['progress'] = $progressData;
-            $job->update(['results' => $currentData]);
-        }
-        
-        return response()->json(['success' => true]);
-    }
-
     public function cancelJob($jobId)
     {
         try {
@@ -1094,30 +1021,5 @@ class VideoController extends Controller
                 'message' => 'Failed to delete cuesheet: ' . $e->getMessage()
             ], 500);
         }
-    }
-
-    private function updateProgress($percentage, $message)
-    {
-        $progressKey = "job_progress_{$this->jobRecord->id}";
-        
-        $progressData = [
-            'message' => $message,
-            'percentage' => $percentage,
-            'timestamp' => now()->toIso8601String()
-        ];
-        
-        Cache::put($progressKey, $progressData, now()->addMinutes(30));
-        
-        // FIXED: Check if results is already an array
-        $currentData = $this->jobRecord->results;
-        
-        if (is_string($currentData)) {
-            $currentData = json_decode($currentData, true) ?? [];
-        } elseif (!is_array($currentData)) {
-            $currentData = [];
-        }
-        
-        $currentData['progress'] = $progressData;
-        $this->jobRecord->update(['results' => $currentData]);
     }
 }

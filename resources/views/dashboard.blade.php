@@ -869,16 +869,25 @@
             let activeUpload = null;
             let uploadCount = 0;
 
+            // Largest video the server accepts (VIDEO_MAX_MB in .env)
+            const MAX_VIDEO_MB = {{ (int) config('services.uploads.video_max_mb') }};
+
             function addVideos(fileList) {
                 const files = Array.from(fileList || []);
                 const skipped = files.filter(file => file.type !== 'video/mp4').map(file => file.name);
                 if (skipped.length) {
                     alert(`Only MP4 videos can be uploaded. Skipped: ${skipped.join(', ')}`);
                 }
+                const tooLarge = files
+                    .filter(file => file.type === 'video/mp4' && file.size > MAX_VIDEO_MB * 1024 * 1024)
+                    .map(file => file.name);
+                if (tooLarge.length) {
+                    alert(`Videos larger than ${MAX_VIDEO_MB} MB cannot be uploaded. Skipped: ${tooLarge.join(', ')}`);
+                }
 
                 // The options are taken now, so changing them later does not affect waiting videos
                 const options = getDetectionOptions();
-                files.filter(file => file.type === 'video/mp4').forEach(file => {
+                files.filter(file => file.type === 'video/mp4' && file.size <= MAX_VIDEO_MB * 1024 * 1024).forEach(file => {
                     const tempJobId = `temp_${Date.now()}_${++uploadCount}`;
                     const rowData = {
                         id: tempJobId,

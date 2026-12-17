@@ -29,7 +29,13 @@ return [
     ],
 
     'audio_api' => [
-        'url' => env('AUDIO_API_URL', 'http://localhost:5000'),
+        'url' => env('AUDIO_API_URL', 'http://127.0.0.1:5000'),
+    ],
+
+    'uploads' => [
+        // Largest video the dashboard accepts. PHP's upload_max_filesize and post_max_size
+        // (public/.user.ini or php.ini) and Nginx's client_max_body_size must allow it too.
+        'video_max_mb' => (int) env('VIDEO_MAX_MB', 600),
     ],
 
     'youtube' => [

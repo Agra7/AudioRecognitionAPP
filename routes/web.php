@@ -19,6 +19,9 @@ Route::get('/single', function () {
     return view('singlePage');
 });
 
+// Microphone page: the recording goes through the dashboard to AudioAPI
+Route::post('/single/recognize', [VideoController::class, 'recognizeClip'])->name('single.recognize');
+
 Route::get('/', function () {
     return view('dashboard');
 })->name('dashboard');
@@ -37,16 +40,8 @@ Route::delete('/songs/delete/{songId}', [SongController::class, 'deleteSong'])->
 
 // == VIDEO PROCESSING ROUTES ==
 
-// 1. Handles the AJAX file upload from the dashboard
-Route::post('/video/upload', [VideoController::class, 'upload'])->name('video.upload');
-
-// 2. Displays the results page with the video player
-Route::get('/results/{filename}', [VideoController::class, 'playMultiple'])->name('video.results');
-
-// 3. Streams the video file content to the <video> tag
+// Streams the video file content to the <video> tag
 Route::get('/stream/{filename}', [VideoController::class, 'streamVideo'])->name('video.stream');
-
-// 4. Handles the AJAX request for conversion and Flask API call
 
 // NEW: Save cuesheet with selected songs
 Route::post('/save-cuesheet', [VideoController::class, 'saveCuesheet'])->name('cuesheet.save');
@@ -71,8 +66,6 @@ Route::post('/finalize-job/{jobId}', [VideoController::class, 'finalizeJob']);
 Route::get('/cuesheet-item/{szcuesheetid}/{shitem}', [VideoController::class, 'showDetail']);
 
 Route::post('/cancel-job/{jobId}', [VideoController::class, 'cancelJob'])->name('video.cancel');
-
-Route::post('/update-progress/{jobId}', [VideoController::class, 'updateProgress']);
 
 Route::get('/get-progress/{jobId}', [VideoController::class, 'getProgress']);
 
