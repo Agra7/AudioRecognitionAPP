@@ -153,11 +153,18 @@
 <body class="flex h-full w-auto min-h-screen">
     <script src="https://cdn.jsdelivr.net/npm/flowbite@3.1.2/dist/flowbite.min.js"></script>
     <div class="flex-col flex w-full bg-gray-900 p-8 gap-4">
-        <div class="flex items-center mb-6">
-            <h1 class="text-white text-base mr-8">URL</h1>
-            <input type="url" id="url"
-                class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-1/2 p-2.5 dark:bg-white dark:border-gray-600 dark:placeholder-black dark:text-black dark:focus:ring-blue-500 dark:focus:border-blue-500"
-                placeholder="YouTube URL" required />
+        <div class="flex items-start mb-6">
+            <h1 class="text-white text-base mr-8 py-2">URL</h1>
+            <!-- One link per field; + adds a field for the next link -->
+            <div id="urlList" class="flex flex-col gap-2 w-1/2">
+                <div class="flex items-center gap-2">
+                    <input type="url" id="url"
+                        class="url-input bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 dark:bg-white dark:border-gray-600 dark:placeholder-black dark:text-black dark:focus:ring-blue-500 dark:focus:border-blue-500"
+                        placeholder="YouTube URL" />
+                    <button type="button" id="addUrlBtn" title="Add another link"
+                        class="shrink-0 w-10 h-10 text-xl leading-none text-white bg-gray-700 hover:bg-gray-600 rounded-lg">+</button>
+                </div>
+            </div>
             <div class="flex pl-8">
                 <button type="button" id="processUrlBtn"
                     class="text-white bg-gradient-to-r from-blue-500 via-blue-600 to-blue-700 hover:bg-gradient-to-br focus:ring-4 focus:outline-none focus:ring-blue-300 dark:focus:ring-blue-800 font-medium rounded-lg text-sm px-5 py-2.5 text-center me-2">Process</button>
@@ -191,12 +198,12 @@
             <div class="col-span-1 aspect-video bg-black rounded-lg overflow-hidden">
                 <div id="dragArea" class="drag-area w-full h-full">
                     <span class="icon">📁</span>
-                    <header class="header">Drag & Drop MP4 Video</header>
+                    <header class="header">Drag & Drop MP4 Videos</header>
                     <span class="support">or</span>
                     <button type="button" id="browseBtn"
                         class="text-white bg-blue-700 hover:bg-blue-800 font-medium rounded-lg text-sm px-5 py-2.5">Browse
                         Files</button>
-                    <input type="file" id="fileInput" hidden accept="video/mp4">
+                    <input type="file" id="fileInput" hidden accept="video/mp4" multiple>
                 </div>
                 <div id="video-container" class="aspect-video bg-black rounded-lg hidden relative">
                     <!-- Loading overlay -->
@@ -450,6 +457,11 @@
                         // Skip "Not Found" entries
                         if (item.status === 'Not Found') {
                             return;
+                        }
+                        if (item.status === 'Uploading' && item.id.toString().startsWith('temp_')) {
+                            item.status = 'Upload Failed';
+                            item.waitingToUpload = false;
+                            updateLocalStorage(item.id, { status: 'Upload Failed', waitingToUpload: false });
                         }
                         const newRow = createTableRow(item);
                         resultsTableBody.prepend(newRow);
@@ -714,7 +726,7 @@
                     
                     statusContent = `
                         <div class="flex items-center justify-center">
-                            <span class="text-yellow-400 text-xs">Uploading ${progress}%</span>
+                            <span class="text-yellow-400 text-xs">${data.waitingToUpload ? 'Waiting to upload' : `Uploading ${progress}%`}</span>
                         </div>
                     `;
                     
@@ -819,10 +831,7 @@
             loadSavedData();
 
             fileInput.addEventListener('change', (event) => {
-                const file = event.target.files[0];
-                if (file) {
-                    handleFileUpload(file);
-                }
+                addVideos(event.target.files);
             });
 
             dragArea.addEventListener('dragover', (event) => {
@@ -835,12 +844,7 @@
             dragArea.addEventListener('drop', (event) => {
                 event.preventDefault();
                 dragArea.classList.remove('active');
-                const file = event.dataTransfer.files[0];
-                if (file && file.type === "video/mp4") {
-                    handleFileUpload(file);
-                } else {
-                    alert("Please drop an MP4 video file.");
-                }
+                addVideos(event.dataTransfer.files);
             });
 
             const detectLyrics = document.getElementById('detectLyrics');
@@ -859,31 +863,88 @@
                 };
             }
 
-            async function handleFileUpload(file) {
-                const startTime = formatDateTime(new Date());
-                const formData = new FormData();
-                formData.append('video', file);
-                Object.entries(getDetectionOptions()).forEach(([key, value]) => formData.append(key, value));
-                const tempJobId = 'temp_' + Date.now();
+            // Videos chosen together are uploaded one at a time, in the order chosen, so the
+            // first one reaches the processing queue first instead of all sharing the connection.
+            const uploadQueue = [];
+            let activeUpload = null;
+            let uploadCount = 0;
 
-                try {
+            function addVideos(fileList) {
+                const files = Array.from(fileList || []);
+                const skipped = files.filter(file => file.type !== 'video/mp4').map(file => file.name);
+                if (skipped.length) {
+                    alert(`Only MP4 videos can be uploaded. Skipped: ${skipped.join(', ')}`);
+                }
+
+                // The options are taken now, so changing them later does not affect waiting videos
+                const options = getDetectionOptions();
+                files.filter(file => file.type === 'video/mp4').forEach(file => {
+                    const tempJobId = `temp_${Date.now()}_${++uploadCount}`;
                     const rowData = {
                         id: tempJobId,
-                        fileName: file.name,  // This is already the original filename
-                        original_filename: file.name,  // ✅ ADD THIS explicitly
+                        fileName: file.name,
+                        original_filename: file.name,
                         totalSongs: '-',
                         totalDuration: '-',
-                        startTime: startTime,
+                        startTime: formatDateTime(new Date()),
                         endTime: '-',
                         status: 'Uploading',
-                        uploadProgress: 0
+                        uploadProgress: 0,
+                        waitingToUpload: true
                     };
-
-                    const newRow = createTableRow(rowData);
-                    resultsTableBody.prepend(newRow);
+                    resultsTableBody.prepend(createTableRow(rowData));
                     saveToLocalStorage(rowData);
+                    uploadQueue.push({ file, options, tempJobId });
+                });
 
+                fileInput.value = '';
+                dragArea.classList.remove('active');
+                uploadNext();
+            }
+
+            function uploadNext() {
+                if (activeUpload || !uploadQueue.length) return;
+                const next = uploadQueue.shift();
+                handleFileUpload(next.file, next.options, next.tempJobId).finally(() => {
+                    activeUpload = null;
+                    uploadNext();
+                });
+            }
+
+            function markUploadFailed(tempJobId) {
+                const updates = { status: 'Upload Failed', endTime: formatDateTime(new Date()) };
+                updateRowInDOM(tempJobId, updates);
+                updateLocalStorage(tempJobId, updates);
+            }
+
+            // Cancel a video that is still waiting or being uploaded
+            function cancelUpload(tempJobId) {
+                const index = uploadQueue.findIndex(item => item.tempJobId === tempJobId);
+                if (index >= 0) {
+                    uploadQueue.splice(index, 1);
+                } else if (activeUpload && activeUpload.tempJobId === tempJobId) {
+                    activeUpload.xhr.abort();
+                }
+            }
+
+            window.addEventListener('beforeunload', (event) => {
+                if (activeUpload || uploadQueue.length) {
+                    event.preventDefault();
+                    event.returnValue = '';
+                }
+            });
+
+            function handleFileUpload(file, options, tempJobId) {
+                return new Promise((resolve) => {
+                const formData = new FormData();
+                formData.append('video', file);
+                Object.entries(options).forEach(([key, value]) => formData.append(key, value));
+
+                try {
                     const xhr = new XMLHttpRequest();
+                    activeUpload = { tempJobId, xhr };
+                    updateLocalStorage(tempJobId, { waitingToUpload: false });
+                    updateUploadProgress(tempJobId, 0);
 
                     xhr.upload.addEventListener('progress', (e) => {
                         if (e.lengthComputable) {
@@ -893,7 +954,8 @@
                         }
                     });
 
-                    xhr.addEventListener('load', async () => {
+                    xhr.addEventListener('load', () => {
+                        resolve();
                         console.log('=== XHR LOAD EVENT ===');
                         console.log('Status:', xhr.status);
                         console.log('Response:', xhr.responseText);
@@ -940,11 +1002,12 @@
                                     console.log('Updated job in localStorage:', updatedJob);
                                     
                                 } else {
-                                    throw new Error(data.message || 'Failed to queue video');
+                                    console.error('Failed to queue video:', data.message);
+                                    markUploadFailed(tempJobId);
                                 }
                             } catch (parseError) {
                                 console.error('Error parsing response:', parseError);
-                                throw parseError;
+                                markUploadFailed(tempJobId);
                             }
                         } else {
                             console.error('=== SERVER ERROR ===');
@@ -956,22 +1019,20 @@
                                 alert(`Upload failed (${xhr.status}): ${JSON.stringify(errorData.errors || errorData.message || errorData)}`);
                             } catch (e) {
                                 console.error('Could not parse error response');
+                                alert(`Upload of ${file.name} failed (${xhr.status})`);
                             }
-                            throw new Error(`Server responded with ${xhr.status}`);
+                            markUploadFailed(tempJobId);
                         }
                     });
 
                     xhr.addEventListener('error', (e) => {
                         console.error('=== XHR ERROR ===', e);
-                        updateRowInDOM(tempJobId, {
-                            status: 'Upload Failed',
-                            endTime: formatDateTime(new Date())
-                        });
-                        updateLocalStorage(tempJobId, {
-                            status: 'Upload Failed',
-                            endTime: formatDateTime(new Date())
-                        });
+                        markUploadFailed(tempJobId);
+                        resolve();
                     });
+
+                    // Cancelled by the user: the row was already marked as cancelled
+                    xhr.addEventListener('abort', () => resolve());
 
                     xhr.open('POST', "{{ route('video.process') }}");
                     xhr.setRequestHeader('X-CSRF-TOKEN', document.querySelector('meta[name="csrf-token"]').content);
@@ -980,18 +1041,10 @@
 
                 } catch (error) {
                     console.error('=== UPLOAD EXCEPTION ===', error);
-                    updateRowInDOM(tempJobId, {
-                        status: 'Upload Failed',
-                        endTime: formatDateTime(new Date())
-                    });
-                    updateLocalStorage(tempJobId, {
-                        status: 'Upload Failed',
-                        endTime: formatDateTime(new Date())
-                    });
-                } finally {
-                    fileInput.value = '';
-                    dragArea.classList.remove('active');
+                    markUploadFailed(tempJobId);
+                    resolve();
                 }
+                });
             }
 
             function updateUploadProgress(jobId, percentage) {
@@ -1320,7 +1373,10 @@
                 }
                 
                 try {
-                    const response = await fetch(`/cancel-job/${jobId}`, {
+                    if (jobId.toString().startsWith('temp_')) {
+                        cancelUpload(jobId);
+                    }
+                    const response = jobId.toString().startsWith('temp_') ? { ok: true } : await fetch(`/cancel-job/${jobId}`, {
                         method: 'POST',
                         headers: {
                             'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
@@ -1761,28 +1817,82 @@
                 dragArea.classList.remove('hidden');
                 renderLyricResults(null);
                 songResults.innerHTML = `<p class="text-gray-400 text-center">Song recognition results will appear here...</p>`;
-                urlInput.value = '';
+                setUrlFields([]);
                 currentProcessData = null;
                 currentSongResults = [];
                 // Ensure Save All is visible again when returning to upload
                 if (saveAllBtn) saveAllBtn.style.display = '';
             });
 
-            // YouTube processing
+            // YouTube links: the first field is always there, + adds more below it
+            const urlList = document.getElementById('urlList');
+
+            function addUrlField(value = '') {
+                const field = document.createElement('div');
+                field.className = 'extra-url flex items-center gap-2';
+                field.innerHTML = `
+                    <input type="url" class="url-input ${urlInput.className.replace('url-input', '').trim()}" placeholder="YouTube URL">
+                    <button type="button" title="Remove this link"
+                        class="remove-url-btn shrink-0 w-10 h-10 text-xl leading-none text-gray-300 bg-gray-800 hover:bg-gray-700 rounded-lg">&times;</button>`;
+                field.querySelector('input').value = value;
+                urlList.appendChild(field);
+                return field.querySelector('input');
+            }
+
+            document.getElementById('addUrlBtn').addEventListener('click', () => addUrlField().focus());
+            urlList.addEventListener('click', (event) => {
+                if (event.target.classList.contains('remove-url-btn')) {
+                    event.target.closest('.extra-url').remove();
+                }
+            });
+
+            // Put the given links back in the fields (one empty field when there are none)
+            function setUrlFields(links) {
+                urlList.querySelectorAll('.extra-url').forEach(field => field.remove());
+                urlInput.value = links[0] || '';
+                links.slice(1).forEach(link => addUrlField(link));
+            }
+
             processUrlBtn.addEventListener('click', async () => {
-                const youtubeUrl = urlInput.value.trim();
-                if (!youtubeUrl) {
+                // A field may also hold several pasted links separated by spaces or new lines
+                const entered = [...urlList.querySelectorAll('.url-input')]
+                    .flatMap(input => input.value.trim().split(/\s+/))
+                    .filter(Boolean);
+                const links = [...new Set(entered)];
+                if (!links.length) {
                     alert('Please enter a YouTube URL');
                     return;
                 }
-                if (!isValidYouTubeUrl(youtubeUrl)) {
-                    alert('Please enter a valid YouTube URL');
-                    return;
+
+                const invalid = links.filter(link => !isValidYouTubeUrl(link));
+                // Different links to the same video (youtu.be/x, watch?v=x, ...) are queued once
+                const valid = links.filter(link => isValidYouTubeUrl(link)).filter((link, index, all) =>
+                    all.findIndex(other => youTubeVideoIdOf(other) === youTubeVideoIdOf(link)) === index);
+                const failed = [];
+                const options = getDetectionOptions();
+                processUrlBtn.disabled = true;
+
+                // Queued one after another, so the queue keeps the order of the fields
+                for (const youtubeUrl of valid) {
+                    if (!await queueYouTubeVideo(youtubeUrl, options)) {
+                        failed.push(youtubeUrl);
+                    }
                 }
 
+                processUrlBtn.disabled = false;
+                setUrlFields([...invalid, ...failed]);
+
+                const problems = [];
+                if (invalid.length) problems.push(`Not links to a YouTube video:\n${invalid.join('\n')}`);
+                if (failed.length) problems.push(`Could not be queued, please try again:\n${failed.join('\n')}`);
+                if (problems.length) {
+                    alert(problems.join('\n\n') + '\n\nThese links are kept in the URL fields.');
+                }
+            });
+
+            async function queueYouTubeVideo(youtubeUrl, options) {
                 try {
                     const startTime = formatDateTime(new Date());
-                    processUrlBtn.disabled = true;
 
                     const response = await fetch("{{ route('video.process.youtube') }}", {
                         method: 'POST',
@@ -1791,7 +1901,7 @@
                             'Accept': 'application/json',
                             'Content-Type': 'application/json',
                         },
-                        body: JSON.stringify({ url: youtubeUrl, ...getDetectionOptions() }),
+                        body: JSON.stringify({ url: youtubeUrl, ...options }),
                     });
 
                     if (!response.ok) {
@@ -1807,6 +1917,7 @@
                         const rowData = {
                             id: jobId,
                             fileName: 'YouTube Video',
+                            original_filename: data.original_filename,
                             totalSongs: '-',
                             totalDuration: '-',
                             startTime: startTime,
@@ -1824,6 +1935,7 @@
                         }
 
                         saveToLocalStorage(rowData);
+                        return true;
 
                     } else {
                         throw new Error(data.message || 'Failed to queue YouTube video');
@@ -1831,14 +1943,12 @@
 
                 } catch (error) {
                     console.error('YouTube processing failed:', error);
-                    songResults.innerHTML = `<p class="text-red-400 text-center">Processing failed. Please try again.</p>`;
-                } finally {
-                    processUrlBtn.disabled = false;
+                    return false;
                 }
-            });
+            }
 
             cancelBtn.addEventListener('click', () => {
-                urlInput.value = '';
+                setUrlFields([]);
                 mainVideo.src = '';
                 mainVideo.parentElement.classList.add('hidden');
                 renderLyricResults(null);
@@ -1997,7 +2107,15 @@
                 if (!confirm('Are you sure you want to delete this record?')) {
                     return;
                 }
-                
+
+                // A video whose upload never finished exists only in this browser
+                if (id.toString().startsWith('temp_')) {
+                    rowElement.remove();
+                    const existingData = JSON.parse(localStorage.getItem('videoProcessingData')) || [];
+                    localStorage.setItem('videoProcessingData', JSON.stringify(existingData.filter(item => item.id != id)));
+                    return;
+                }
+
                 // Check if this is a saved cuesheet (ID starts with CS_) or a job (numeric)
                 const isSavedCuesheet = typeof id === 'string' && id.startsWith('CS_');
                 const deleteUrl = isSavedCuesheet ? `/delete-cuesheet/${id}` : `/delete-video/${id}`;
@@ -2056,15 +2174,15 @@
                 }).replace(/,/g, '');
             }
 
-            function isValidYouTubeUrl(url) {
-                const patterns = [
-                    /^(https?:\/\/)?(www\.)?(youtube\.com|youtu\.?be)\/.+$/,
-                    /^https?:\/\/(www\.)?youtube\.com\/watch\?v=[\w-]+/,
-                    /^https?:\/\/youtu\.be\/[\w-]+/,
-                    /^https?:\/\/(www\.)?youtube\.com\/embed\/[\w-]+/
-                ];
+            // The 11-character ID of a link to a single YouTube video, or null for any other link.
+            // The server checks the same way (YouTubeAudio::canonicalUrl).
+            function youTubeVideoIdOf(url) {
+                const match = url.match(/^(?:https?:\/\/)?(?:www\.|m\.|music\.)?(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|embed\/|live\/))([\w-]{11})(?![\w-])/i);
+                return match ? match[1] : null;
+            }
 
-                return patterns.some(pattern => pattern.test(url));
+            function isValidYouTubeUrl(url) {
+                return youTubeVideoIdOf(url) !== null;
             }
 
             async function loadDataFromDB(jobId) {

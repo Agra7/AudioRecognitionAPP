@@ -15,6 +15,7 @@ use Supabase\CreateClient;
 use App\Models\CalaTrxFile;
 use App\Models\CalaTrxCueSheet;
 use App\Models\CalaTrxCueSheetItem;
+use App\Services\YouTubeAudio;
 use Illuminate\Support\Facades\Cache;
 
 class VideoController extends Controller
@@ -85,20 +86,23 @@ class VideoController extends Controller
     public function processYouTube(Request $request)
     {
         $request->validate([
-            'url' => 'required|url'
+            'url' => 'required|string|max:2048'
         ] + self::DETECTION_RULES);
 
+        // Only links to a single video: channels, playlists and searches cannot be processed.
+        // The same check is used when adding songs from YouTube.
+        $url = YouTubeAudio::canonicalUrl($request->input('url'));
+        if (!$url) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This is not a link to a YouTube video',
+            ], 422);
+        }
+
         try {
-            $url = $request->input('url');
-
-            if (!$this->isValidYouTubeUrl($url)) {
-                throw new \Exception("Invalid YouTube URL");
-            }
-
             $fileId = 'TRXF_' . uniqid();
-            
-            preg_match('/(?:youtube\.com\/watch\?v=|youtu\.be\/)([^&\?]+)/', $url, $matches);
-            $videoId = $matches[1] ?? uniqid();
+
+            $videoId = substr($url, -11);
             
             $extension = 'mp4';
             $diskFilename = $fileId . '.' . $extension;
@@ -186,23 +190,6 @@ class VideoController extends Controller
         }
     }
 
-    private function isValidYouTubeUrl($url)
-    {
-        $patterns = [
-            '/^(https?:\/\/)?(www\.)?(youtube\.com|youtu\.?be)\/.+$/',
-            '/^https?:\/\/(www\.)?youtube\.com\/watch\?v=[\w-]+/',
-            '/^https?:\/\/youtu\.be\/[\w-]+/',
-            '/^https?:\/\/(www\.)?youtube\.com\/embed\/[\w-]+/'
-        ];
-
-        foreach ($patterns as $pattern) {
-            if (preg_match($pattern, $url)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
 
     /**
      * 🛠️ HELPER: Processes a local video file (converts to MP3, sends for recognition).
